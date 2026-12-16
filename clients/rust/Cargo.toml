@@ -1,0 +1,12 @@
+[package]
+name = "eigen"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "eigen"
+path = "src/main.rs"
+
+[lib]
+name = "eigen"
+path = "src/lib.rs"
