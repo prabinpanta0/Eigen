@@ -70,7 +70,12 @@ local function matrices_close(got, expected, tol)
       return false
     end
     for j = 1, #expected[i] do
-      if math.abs(got[i][j] - expected[i][j]) > tol then
+      local v = got[i][j]
+      -- NaN/inf must fail: NaN > tol is false, so a bare abs diff check passes them.
+      if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
+        return false
+      end
+      if math.abs(v - expected[i][j]) > tol then
         return false
       end
     end

@@ -13,29 +13,60 @@ local function is_finite_number(v)
   return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
 
+-- Dense length of t: keys must be exactly the integers 1..n (n >= 1).
+-- #t alone silently truncates at holes, so count keys via pairs and
+-- require every i in 1..count to be present.
+local function dense_length(t, what)
+  local count = 0
+  for k in pairs(t) do
+    if type(k) ~= "number" or k < 1 or k ~= math.floor(k) then
+      fail(what .. " must be a dense 1..n sequence")
+    end
+    count = count + 1
+  end
+  if count == 0 then
+    fail(what .. " must be non-empty")
+  end
+  for i = 1, count do
+    if t[i] == nil then
+      fail(what .. " must be a dense 1..n sequence (missing index " .. i .. ")")
+    end
+  end
+  if #t ~= count then
+    fail(what .. " must be a dense 1..n sequence")
+  end
+  return count
+end
+
 -- Validate m as a non-empty rectangular matrix; return rows, cols.
+-- Entries are normalized in place to floats (v * 1.0) so that later
+-- arithmetic never wraps on integer overflow.
 local function validate(m)
-  if type(m) ~= "table" or #m == 0 then
+  if type(m) ~= "table" then
     fail("matrix must be a non-empty table of rows")
   end
+  local rows = dense_length(m, "matrix")
   local cols = nil
-  for i = 1, #m do
+  for i = 1, rows do
     local row = m[i]
-    if type(row) ~= "table" or #row == 0 then
+    if type(row) ~= "table" then
       fail("matrix rows must be non-empty tables of numbers")
     end
+    local row_len = dense_length(row, "matrix row")
     if cols == nil then
-      cols = #row
-    elseif #row ~= cols then
+      cols = row_len
+    elseif row_len ~= cols then
       fail("ragged matrix: rows have different lengths")
     end
-    for j = 1, #row do
-      if not is_finite_number(row[j]) then
+    for j = 1, row_len do
+      local v = row[j]
+      if not is_finite_number(v) then
         fail("matrix entry must be a finite number")
       end
+      row[j] = v * 1.0
     end
   end
-  return #m, cols
+  return rows, cols
 end
 
 local function shape(rows, cols)
@@ -68,6 +99,7 @@ function eigen.add(a, b)
     end
     out[i] = row
   end
+  validate(out)
   return out
 end
 
@@ -85,6 +117,7 @@ function eigen.sub(a, b)
     end
     out[i] = row
   end
+  validate(out)
   return out
 end
 
@@ -112,6 +145,7 @@ function eigen.mul(a, b)
       end
     end
   end
+  validate(out)
   return out
 end
 
@@ -120,6 +154,7 @@ function eigen.scale(a, s)
   if not is_finite_number(s) then
     fail("scalar must be a finite number")
   end
+  s = s * 1.0
   local out = {}
   for i = 1, ar do
     local row = {}
@@ -128,6 +163,7 @@ function eigen.scale(a, s)
     end
     out[i] = row
   end
+  validate(out)
   return out
 end
 
@@ -141,6 +177,7 @@ function eigen.transpose(a)
     end
     out[j] = row
   end
+  validate(out)
   return out
 end
 
@@ -169,7 +206,7 @@ function eigen.det(a)
       end
     end
     if best <= PIVOT_TOL then
-      return 0
+      return 0.0
     end
     if pivot ~= col then
       m[col], m[pivot] = m[pivot], m[col]
@@ -185,6 +222,9 @@ function eigen.det(a)
         end
       end
     end
+  end
+  if not is_finite_number(result) then
+    fail("det result must be a finite number")
   end
   return result
 end
@@ -244,6 +284,7 @@ function eigen.inverse(a)
     end
     out[i] = row
   end
+  validate(out)
   return out
 end
 
@@ -303,6 +344,90 @@ local function split(s, sep)
   return parts
 end
 
+-- Strict full-consumption parser for bracketed literals.
+-- Accepts exactly "[[r1],[r2],...]" (rows separated by commas) or the
+-- single-bracketed "[1,2;3,4]" form, allowing whitespace around tokens.
+-- Any stray text before, between, or after the brackets is rejected.
+local function parse_bracketed_rows(text)
+  local pos = 1
+  local len = #text
+  local function skip_ws()
+    while pos <= len do
+      local c = text:sub(pos, pos)
+      if c == " " or c == "\t" or c == "\n" or c == "\r" or c == "\f" or c == "\v" then
+        pos = pos + 1
+      else
+        break
+      end
+    end
+  end
+  local function peek()
+    if pos > len then
+      return ""
+    end
+    return text:sub(pos, pos)
+  end
+  local function bad()
+    fail("malformed bracketed matrix literal")
+  end
+  pos = pos + 1 -- consume opening '[' (caller checked it)
+  skip_ws()
+  local row_texts = {}
+  if peek() == "[" then
+    while true do
+      if peek() ~= "[" then
+        bad()
+      end
+      pos = pos + 1
+      local start = pos
+      while pos <= len and peek() ~= "]" do
+        if peek() == "[" then
+          bad()
+        end
+        pos = pos + 1
+      end
+      if pos > len then
+        bad()
+      end
+      row_texts[#row_texts + 1] = text:sub(start, pos - 1)
+      pos = pos + 1 -- consume ']'
+      skip_ws()
+      local c = peek()
+      if c == "," then
+        pos = pos + 1
+        skip_ws()
+        if peek() ~= "[" then
+          bad()
+        end
+      elseif c == "]" then
+        pos = pos + 1
+        break
+      else
+        bad()
+      end
+    end
+  else
+    local start = pos
+    while pos <= len and peek() ~= "]" do
+      if peek() == "[" then
+        bad()
+      end
+      pos = pos + 1
+    end
+    if pos > len then
+      bad()
+    end
+    local inner = text:sub(start, pos - 1)
+    pos = pos + 1 -- consume ']'
+    row_texts = split(inner, ";")
+  end
+  skip_ws()
+  if pos <= len then
+    bad()
+  end
+  return row_texts
+end
+
 function eigen.parse_literal(s)
   if type(s) ~= "string" then
     fail("matrix literal must be a string")
@@ -312,15 +437,10 @@ function eigen.parse_literal(s)
     fail("empty matrix literal")
   end
   local row_texts
-  if text:sub(1, 1) == "[" and text:sub(-1) == "]" then
-    row_texts = {}
-    for inner in text:gmatch("%[([^%[%]]*)%]") do
-      row_texts[#row_texts + 1] = inner
-    end
-    if #row_texts == 0 then
-      -- Single bracketed form, e.g. "[1,2;3,4]".
-      row_texts = split(text:sub(2, -2), ";")
-    end
+  if text:sub(1, 1) == "[" then
+    row_texts = parse_bracketed_rows(text)
+  elseif text:find("[", 1, true) or text:find("]", 1, true) then
+    fail("malformed matrix literal")
   else
     row_texts = split(text, ";")
   end
