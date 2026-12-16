@@ -277,7 +277,7 @@ defmodule Eigen do
 
   @doc """
   Determinant of a square matrix, via Gaussian elimination with partial
-  pivoting. Returns `0.0` when a pivot below `1e-12` is encountered.
+  pivoting. Returns `0.0` when a pivot at or below `1e-12` is encountered.
   Raises `ArgumentError` for non-square matrices.
   """
   @spec det(t()) :: float()
@@ -289,7 +289,7 @@ defmodule Eigen do
       Enum.reduce_while(0..(n - 1), {to_rows(matrix), 1.0}, fn k, {rows, acc} ->
         {pivot_idx, pivot_val} = find_pivot(rows, k)
 
-        if abs(pivot_val) < @pivot_tol do
+        if abs(pivot_val) <= @pivot_tol do
           {:halt, :singular}
         else
           {rows, sign} =
@@ -335,7 +335,7 @@ defmodule Eigen do
   @doc """
   Inverse of a square matrix via Gauss-Jordan elimination with partial
   pivoting. Raises `ArgumentError` for non-square matrices and for
-  singular matrices (pivot below `1e-12`).
+  singular matrices (pivot at or below `1e-12`).
   """
   @spec inverse(t()) :: t()
   def inverse(%__MODULE__{} = matrix) do
@@ -355,7 +355,7 @@ defmodule Eigen do
       Enum.reduce_while(0..(n - 1), augmented, fn k, rows ->
         {pivot_idx, pivot_val} = find_pivot(rows, k)
 
-        if abs(pivot_val) < @pivot_tol do
+        if abs(pivot_val) <= @pivot_tol do
           {:halt, :singular}
         else
           rows = if pivot_idx == k, do: rows, else: swap_rows(rows, k, pivot_idx)

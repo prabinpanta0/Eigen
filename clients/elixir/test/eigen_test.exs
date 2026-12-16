@@ -201,4 +201,10 @@ defmodule EigenTest do
     assert Eigen.det(singular) == 0.0
     assert_raise ArgumentError, fn -> Eigen.inverse(singular) end
   end
+
+  test "pivot exactly at 1e-12 is treated as singular" do
+    singular = Eigen.from_rows([[1.0e-12]])
+    assert Eigen.det(singular) == 0.0
+    assert_raise ArgumentError, fn -> Eigen.inverse(singular) end
+  end
 end
