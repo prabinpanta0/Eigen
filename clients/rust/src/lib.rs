@@ -18,6 +18,7 @@ pub enum EigenError {
     EmptyLiteral,
     ParseFloat,
     InvalidDimensions,
+    NonFiniteEntry,
 }
 
 impl fmt::Display for EigenError {
@@ -30,6 +31,7 @@ impl fmt::Display for EigenError {
             EigenError::EmptyLiteral => "empty matrix literal",
             EigenError::ParseFloat => "failed to parse float",
             EigenError::InvalidDimensions => "invalid matrix dimensions or data length",
+            EigenError::NonFiniteEntry => "non-finite matrix entry or scalar",
         };
         write!(f, "{}", msg)
     }
@@ -42,10 +44,16 @@ pub type Result<T> = std::result::Result<T, EigenError>;
 impl Matrix {
     pub fn new(rows: usize, cols: usize, data: Vec<f64>) -> Result<Matrix> {
         if rows == 0 || cols == 0 {
-            return Err(EigenError::EmptyLiteral);
-        }
-        if data.len() != rows * cols {
             return Err(EigenError::InvalidDimensions);
+        }
+        let expected = rows
+            .checked_mul(cols)
+            .ok_or(EigenError::InvalidDimensions)?;
+        if data.len() != expected {
+            return Err(EigenError::InvalidDimensions);
+        }
+        if !data.iter().all(|v| v.is_finite()) {
+            return Err(EigenError::NonFiniteEntry);
         }
         Ok(Matrix { rows, cols, data })
     }
@@ -58,10 +66,15 @@ impl Matrix {
         if rows_slice.iter().any(|r| r.len() != cols) {
             return Err(EigenError::RaggedLiteral);
         }
-        let mut data = Vec::with_capacity(rows_slice.len() * cols);
+        let capacity = rows_slice
+            .len()
+            .checked_mul(cols)
+            .ok_or(EigenError::InvalidDimensions)?;
+        let mut data = Vec::with_capacity(capacity);
         for r in rows_slice {
             data.extend_from_slice(r);
         }
+        // Finiteness is validated by Matrix::new.
         Matrix::new(rows_slice.len(), cols, data)
     }
 
@@ -78,6 +91,20 @@ impl Matrix {
     }
 
     pub fn get(&self, row: usize, col: usize) -> f64 {
+        assert!(
+            row < self.rows,
+            "matrix row index out of bounds: row={} for {}x{} matrix",
+            row,
+            self.rows,
+            self.cols
+        );
+        assert!(
+            col < self.cols,
+            "matrix column index out of bounds: col={} for {}x{} matrix",
+            col,
+            self.rows,
+            self.cols
+        );
         self.data[row * self.cols + col]
     }
 
@@ -141,7 +168,11 @@ pub fn mul(a: &Matrix, b: &Matrix) -> Result<Matrix> {
     if a.cols != b.rows {
         return Err(EigenError::DimensionMismatch);
     }
-    let mut data = vec![0.0; a.rows * b.cols];
+    let len = a
+        .rows
+        .checked_mul(b.cols)
+        .ok_or(EigenError::InvalidDimensions)?;
+    let mut data = vec![0.0; len];
     for i in 0..a.rows {
         for k in 0..a.cols {
             let aik = a.data[i * a.cols + k];
@@ -157,12 +188,20 @@ pub fn mul(a: &Matrix, b: &Matrix) -> Result<Matrix> {
 }
 
 pub fn scale(m: &Matrix, scalar: f64) -> Result<Matrix> {
+    if !scalar.is_finite() {
+        return Err(EigenError::NonFiniteEntry);
+    }
     let data = m.data.iter().map(|x| x * scalar).collect();
+    // Matrix::new also rejects a non-finite result (e.g. overflow to inf).
     Matrix::new(m.rows, m.cols, data)
 }
 
 pub fn transpose(m: &Matrix) -> Result<Matrix> {
-    let mut data = vec![0.0; m.rows * m.cols];
+    let len = m
+        .rows
+        .checked_mul(m.cols)
+        .ok_or(EigenError::InvalidDimensions)?;
+    let mut data = vec![0.0; len];
     for i in 0..m.rows {
         for j in 0..m.cols {
             data[j * m.rows + i] = m.data[i * m.cols + j];
@@ -221,8 +260,13 @@ pub fn inverse(m: &Matrix) -> Result<Matrix> {
     }
     let n = m.rows;
     // Build augmented matrix [m | I], width 2n.
-    let width = 2 * n;
-    let mut a = vec![0.0; n * width];
+    let width = n
+        .checked_mul(2)
+        .ok_or(EigenError::InvalidDimensions)?;
+    let aug_len = n
+        .checked_mul(width)
+        .ok_or(EigenError::InvalidDimensions)?;
+    let mut a = vec![0.0; aug_len];
     for i in 0..n {
         for j in 0..n {
             a[i * width + j] = m.data[i * m.cols + j];
@@ -267,7 +311,8 @@ pub fn inverse(m: &Matrix) -> Result<Matrix> {
         }
     }
 
-    let mut data = vec![0.0; n * n];
+    let len = n.checked_mul(n).ok_or(EigenError::InvalidDimensions)?;
+    let mut data = vec![0.0; len];
     for i in 0..n {
         for j in 0..n {
             data[i * n + j] = a[i * width + n + j];
@@ -294,7 +339,8 @@ pub fn parse_literal(s: &str) -> Result<Matrix> {
                 return Err(EigenError::ParseFloat);
             }
             match entry.parse::<f64>() {
-                Ok(v) => row.push(v),
+                Ok(v) if v.is_finite() => row.push(v),
+                Ok(_) => return Err(EigenError::NonFiniteEntry),
                 Err(_) => return Err(EigenError::ParseFloat),
             }
         }
@@ -310,7 +356,11 @@ pub fn parse_literal(s: &str) -> Result<Matrix> {
     if rows_data.iter().any(|r| r.len() != cols) {
         return Err(EigenError::RaggedLiteral);
     }
-    let mut data = Vec::with_capacity(rows_data.len() * cols);
+    let capacity = rows_data
+        .len()
+        .checked_mul(cols)
+        .ok_or(EigenError::InvalidDimensions)?;
+    let mut data = Vec::with_capacity(capacity);
     for r in &rows_data {
         data.extend_from_slice(r);
     }
@@ -465,5 +515,113 @@ mod tests {
         let e = EigenError::Singular;
         assert!(!format!("{}", e).is_empty());
         let _: &dyn std::error::Error = &e;
+    }
+
+    #[test]
+    fn new_overflow_dims_rejected() {
+        // (usize::MAX/2 + 1) * 2 wraps to 0 on 64-bit; must not panic in debug.
+        let rows = usize::MAX / 2 + 1;
+        let cols = 2usize;
+        let wrapped = rows.wrapping_mul(cols);
+        let data = vec![0.0; wrapped];
+        assert_eq!(
+            Matrix::new(rows, cols, data),
+            Err(EigenError::InvalidDimensions)
+        );
+        assert_eq!(
+            Matrix::new(usize::MAX, usize::MAX, Vec::new()),
+            Err(EigenError::InvalidDimensions)
+        );
+    }
+
+    #[test]
+    fn new_zero_dims_rejected() {
+        assert_eq!(
+            Matrix::new(0, 2, Vec::new()),
+            Err(EigenError::InvalidDimensions)
+        );
+        assert_eq!(
+            Matrix::new(2, 0, Vec::new()),
+            Err(EigenError::InvalidDimensions)
+        );
+        assert_eq!(
+            Matrix::new(0, 0, Vec::new()),
+            Err(EigenError::InvalidDimensions)
+        );
+    }
+
+    #[test]
+    fn get_in_bounds() {
+        let m = Matrix::from_rows(&[&[1.0, 2.0], &[3.0, 4.0]]).unwrap();
+        assert_eq!(m.get(0, 0), 1.0);
+        assert_eq!(m.get(0, 1), 2.0);
+        assert_eq!(m.get(1, 0), 3.0);
+        assert_eq!(m.get(1, 1), 4.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "matrix column index out of bounds")]
+    fn get_col_out_of_bounds_panics() {
+        // Flat index 0*2+2 == 2 is within data range but col is out of range.
+        let m = Matrix::from_rows(&[&[1.0, 2.0], &[3.0, 4.0]]).unwrap();
+        let _ = m.get(0, 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "matrix row index out of bounds")]
+    fn get_row_out_of_bounds_panics() {
+        let m = Matrix::from_rows(&[&[1.0, 2.0], &[3.0, 4.0]]).unwrap();
+        let _ = m.get(2, 0);
+    }
+
+    #[test]
+    fn parse_literal_non_finite_rejected() {
+        assert_eq!(
+            parse_literal("NaN,1;2,3"),
+            Err(EigenError::NonFiniteEntry)
+        );
+        assert_eq!(
+            parse_literal("inf,1;2,3"),
+            Err(EigenError::NonFiniteEntry)
+        );
+        assert_eq!(
+            parse_literal("-inf,1;2,3"),
+            Err(EigenError::NonFiniteEntry)
+        );
+        assert_eq!(
+            parse_literal("infinity,1;2,3"),
+            Err(EigenError::NonFiniteEntry)
+        );
+    }
+
+    #[test]
+    fn constructors_non_finite_rejected() {
+        assert_eq!(
+            Matrix::new(1, 2, vec![f64::NAN, 1.0]),
+            Err(EigenError::NonFiniteEntry)
+        );
+        assert_eq!(
+            Matrix::new(1, 2, vec![f64::INFINITY, 1.0]),
+            Err(EigenError::NonFiniteEntry)
+        );
+        let rows: [&[f64]; 1] = [&[f64::NEG_INFINITY, 1.0]];
+        assert_eq!(
+            Matrix::from_rows(&rows),
+            Err(EigenError::NonFiniteEntry)
+        );
+    }
+
+    #[test]
+    fn scale_non_finite_rejected() {
+        let a = Matrix::from_rows(&[&[1.0, 2.0], &[3.0, 4.0]]).unwrap();
+        assert_eq!(scale(&a, f64::NAN), Err(EigenError::NonFiniteEntry));
+        assert_eq!(
+            scale(&a, f64::INFINITY),
+            Err(EigenError::NonFiniteEntry)
+        );
+        assert_eq!(
+            a.scale(f64::NEG_INFINITY),
+            Err(EigenError::NonFiniteEntry)
+        );
     }
 }

@@ -2,7 +2,14 @@ use eigen::{det, inverse, mul, parse_literal, scale, transpose, EigenError, Matr
 use eigen::{add, sub};
 use std::process::exit;
 
+fn sanitize(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 fn print_usage(prog: &str) {
+    let prog = sanitize(prog);
     eprintln!("usage: {} <op> <a> [b]", prog);
     eprintln!("       {} scale <scalar> <a>", prog);
     eprintln!("ops: add sub mul transpose det inverse (a, b are literals like \"1,2;3,4\")");
@@ -72,10 +79,22 @@ fn main() {
                 print_usage(prog);
                 exit(2);
             }
-            let scalar: f64 = match args[2].parse() {
-                Ok(v) => v,
+            let scalar: f64 = match args[2].parse::<f64>() {
+                Ok(v) if v.is_finite() => v,
+                Ok(_) => {
+                    eprintln!(
+                        "error: invalid scalar '{}': {}",
+                        sanitize(&args[2]),
+                        EigenError::NonFiniteEntry
+                    );
+                    exit(1);
+                }
                 Err(e) => {
-                    eprintln!("error: invalid scalar '{}': {}", args[2], e);
+                    eprintln!(
+                        "error: invalid scalar '{}': {}",
+                        sanitize(&args[2]),
+                        e
+                    );
                     exit(1);
                 }
             };
