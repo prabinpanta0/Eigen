@@ -1,0 +1,245 @@
+# Shared test vectors for every language implementation in this repo.
+#
+# Format (whitespace token stream; lines starting with '#' are comments):
+#   case <name> <op> <ok|error> [tol=<float>] [scalar=<float>]
+#   a <rows> <cols>          followed by rows*cols doubles
+#   b <rows> <cols>          followed by rows*cols doubles (add/sub/mul only)
+#   expect <rows> <cols>     followed by rows*cols doubles (ok cases only)
+#   end
+#
+# ops: add sub mul scale transpose det inverse
+# scale takes scalar=<float> on the case line and only operand a.
+# det expects a 1x1 matrix holding the determinant.
+# error cases must be rejected (dimension mismatch / non-square / singular)
+# by every implementation. Default tolerance is 1e-9.
+
+case add_2x2 add ok
+a 2 2
+1 2
+3 4
+b 2 2
+5 6
+7 8
+expect 2 2
+6 8
+10 12
+end
+
+case add_rect add ok
+a 2 3
+1 2 3
+4 5 6
+b 2 3
+-1 -2 -3
+10 20 30
+expect 2 3
+0 0 0
+14 25 36
+end
+
+case sub_2x2 sub ok
+a 2 2
+5 6
+7 8
+b 2 2
+1 2
+3 4
+expect 2 2
+4 4
+4 4
+end
+
+case mul_2x2 mul ok
+a 2 2
+1 2
+3 4
+b 2 2
+5 6
+7 8
+expect 2 2
+19 22
+43 50
+end
+
+case mul_rect mul ok
+a 2 3
+1 2 3
+4 5 6
+b 3 2
+7 8
+9 10
+11 12
+expect 2 2
+58 64
+139 154
+end
+
+case mul_inner_product mul ok
+a 1 3
+1 2 3
+b 3 1
+4
+5
+6
+expect 1 1
+32
+end
+
+case mul_identity mul ok
+a 3 3
+1 2 3
+0 1 4
+5 6 0
+b 3 3
+1 0 0
+0 1 0
+0 0 1
+expect 3 3
+1 2 3
+0 1 4
+5 6 0
+end
+
+case scale_by_2_5 scale ok scalar=2.5
+a 2 2
+1 -2
+0 4
+expect 2 2
+2.5 -5
+0 10
+end
+
+case scale_negative scale ok scalar=-3
+a 1 3
+1 2 3
+expect 1 3
+-3 -6 -9
+end
+
+case transpose_2x3 transpose ok
+a 2 3
+1 2 3
+4 5 6
+expect 3 2
+1 4
+2 5
+3 6
+end
+
+case transpose_row transpose ok
+a 1 4
+1 2 3 4
+expect 4 1
+1
+2
+3
+4
+end
+
+case det_1x1 det ok
+a 1 1
+-7
+expect 1 1
+-7
+end
+
+case det_2x2 det ok
+a 2 2
+1 2
+3 4
+expect 1 1
+-2
+end
+
+case det_3x3 det ok
+a 3 3
+1 2 3
+0 1 4
+5 6 0
+expect 1 1
+1
+end
+
+case det_singular det ok
+a 3 3
+1 2 3
+4 5 6
+4 5 6
+expect 1 1
+0
+end
+
+case inverse_2x2 inverse ok
+a 2 2
+4 7
+2 6
+expect 2 2
+0.6 -0.7
+-0.2 0.4
+end
+
+case inverse_diagonal inverse ok
+a 3 3
+2 0 0
+0 4 0
+0 0 5
+expect 3 3
+0.5 0 0
+0 0.25 0
+0 0 0.2
+end
+
+case inverse_identity inverse ok
+a 2 2
+1 0
+0 1
+expect 2 2
+1 0
+0 1
+end
+
+case add_dim_mismatch add error
+a 2 2
+1 2
+3 4
+b 2 3
+1 2 3
+4 5 6
+end
+
+case sub_dim_mismatch sub error
+a 1 3
+1 2 3
+b 3 1
+1
+2
+3
+end
+
+case mul_dim_mismatch mul error
+a 2 3
+1 2 3
+4 5 6
+b 2 2
+1 2
+3 4
+end
+
+case det_non_square det error
+a 2 3
+1 2 3
+4 5 6
+end
+
+case inverse_non_square inverse error
+a 3 2
+1 2
+3 4
+5 6
+end
+
+case inverse_singular inverse error
+a 2 2
+1 2
+2 4
+end
