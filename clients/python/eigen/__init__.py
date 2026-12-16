@@ -13,6 +13,7 @@ non-square det/inverse, singular inverse) raise :class:`EigenError`.
 from __future__ import annotations
 
 import math
+import re
 from typing import List, Sequence, Tuple, Union
 
 __all__ = [
@@ -48,20 +49,33 @@ def _is_number(value) -> bool:
 def _to_float(value, what: str = "matrix entry") -> float:
     if not _is_number(value):
         raise EigenError(f"{what} must be a number, got {value!r}")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError as exc:
+        raise EigenError(f"{what} must be finite, got {value!r}") from exc
     if not math.isfinite(result):
         raise EigenError(f"{what} must be finite, got {value!r}")
     return result
 
 
+# Largest magnitude for which every integer is exactly representable
+# as a float; integral values within this range print as ints.
+_MAX_EXACT_INT = 2**53
+
+
 def format_number(value) -> str:
-    """Format a number %g-style, without a trailing ``.0``."""
+    """Format a number using the shortest round-trip representation.
+
+    Integral values within the exact-int range print without a
+    trailing ``.0``; everything else uses ``repr``, so parsing the
+    formatted text back yields exactly the same float.
+    """
     number = _to_float(value, "value to format")
     if number == 0.0:  # also normalises -0.0
         return "0"
-    if number == math.floor(number) and abs(number) < 1e15:
+    if number == math.floor(number) and abs(number) <= _MAX_EXACT_INT:
         return str(int(number))
-    return format(number, ".12g")
+    return repr(number)
 
 
 def _require_matrix(value, name: str = "operand") -> "Matrix":
@@ -156,6 +170,8 @@ class Matrix:
 
     def __getitem__(self, index):
         result = self._data[index]
+        if isinstance(index, slice):
+            return [row[:] for row in result]
         if isinstance(result, list):
             return result[:]
         return result
@@ -477,8 +493,23 @@ def _parse_entry(text: str) -> float:
         raise EigenError("empty entry in matrix literal")
     try:
         return _to_float(float(token), f"entry {token!r} in matrix literal")
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise EigenError(f"bad number {token!r} in matrix literal") from exc
+
+
+_NUMBER_TOKEN = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+# Full bracketed grammar: either rows of bracketed numbers separated by
+# commas ("[[1,2],[3,4]]") or a single bracketed body with ';' row
+# separators ("[1,2;3,4]"). Nothing else may appear in the input.
+_BRACKETED_RE = re.compile(
+    rf"\[\s*(?:"
+    rf"\[\s*{_NUMBER_TOKEN}(?:\s*,\s*{_NUMBER_TOKEN})*\s*\]"
+    rf"(?:\s*,\s*\[\s*{_NUMBER_TOKEN}(?:\s*,\s*{_NUMBER_TOKEN})*\s*\])*"
+    rf"|{_NUMBER_TOKEN}(?:\s*,\s*{_NUMBER_TOKEN})*"
+    rf"(?:\s*;\s*{_NUMBER_TOKEN}(?:\s*,\s*{_NUMBER_TOKEN})*)*"
+    rf")\s*\]"
+)
+_BRACKETED_ROWS_RE = re.compile(r"\[([^\[\]]*)\]")
 
 
 def parse_literal(literal: str) -> Matrix:
@@ -491,12 +522,16 @@ def parse_literal(literal: str) -> Matrix:
     text = literal.strip()
     if not text:
         raise EigenError("empty matrix literal")
-    if text.startswith("[") and text.endswith("]"):
-        import re
-
-        row_texts = re.findall(r"\[([^\[\]]*)\]", text)
-        if not row_texts:
-            # Single bracketed row form, e.g. "[1,2,3;4,5,6]".
+    if "[" in text or "]" in text:
+        # Any bracketed input must match the bracketed grammar in full;
+        # stray text between/around brackets is rejected, not discarded.
+        if _BRACKETED_RE.fullmatch(text) is None:
+            raise EigenError(f"bad matrix literal {literal!r}")
+        if text[1:].lstrip().startswith("["):
+            # Validated above, so extracting the inner rows is safe.
+            row_texts = _BRACKETED_ROWS_RE.findall(text[1:-1])
+        else:
+            # Single bracketed form, e.g. "[1,2,3;4,5,6]".
             row_texts = text[1:-1].split(";")
     else:
         row_texts = text.split(";")

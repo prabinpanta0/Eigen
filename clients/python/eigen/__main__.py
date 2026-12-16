@@ -32,13 +32,13 @@ def _run_repl(env) -> int:
             continue
         try:
             result = evaluate(text, env)
+            print(format_value(result))
         except EigenError as exc:
             print(f"error: {exc}")
             continue
         except Exception as exc:  # defensive: REPL must continue
             print(f"error: {exc}")
             continue
-        print(format_value(result))
     return 0
 
 
@@ -50,13 +50,13 @@ def main(argv=None) -> int:
     for expr in args:
         try:
             result = evaluate(expr, env)
+            print(format_value(result))
         except EigenError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
         except Exception as exc:  # defensive: report, do not traceback
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        print(format_value(result))
     return 0
 
 

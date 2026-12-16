@@ -1,12 +1,16 @@
 """Tests for the expression evaluator (eigen.expr / REPL language)."""
 
+import io
+import math
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from eigen import EigenError, Matrix  # noqa: E402
+from eigen import EigenError, Matrix, format_number, parse_literal  # noqa: E402
 from eigen.expr import evaluate, format_value  # noqa: E402
 
 
@@ -101,6 +105,122 @@ class TestEvaluate(unittest.TestCase):
             with self.subTest(expr=expr):
                 with self.assertRaises(EigenError):
                     evaluate(expr, self.env)
+
+
+class TestReviewFixes(unittest.TestCase):
+    def setUp(self):
+        self.env = {}
+
+    def test_malformed_bracketed_literal_rejected(self):
+        bad = [
+            "[[1,2]] junk [[3,4]]",
+            "x[[1,2]]",
+            "[[1,2] junk [3,4]]",
+            "[[1,2],[3,4]] extra",
+            "[[1,2] [3,4]]",
+            "[[1,2],]",
+            "[[1,2]]]",
+            "[[1,2],[3,4]",
+            "[1,2]]",
+            "1,2;[3,4]",
+        ]
+        for literal in bad:
+            with self.subTest(literal=literal):
+                with self.assertRaises(EigenError):
+                    parse_literal(literal)
+        # Valid forms still parse.
+        self.assertEqual(
+            parse_literal("[[1,2],[3,4]]"), Matrix([[1, 2], [3, 4]])
+        )
+        self.assertEqual(
+            parse_literal("[[1, 2], [3, 4]]"), Matrix([[1, 2], [3, 4]])
+        )
+
+    def test_huge_int_raises_eigen_error(self):
+        huge = 10**400
+        with self.assertRaises(EigenError):
+            Matrix([[huge]])
+        with self.assertRaises(EigenError):
+            format_number(huge)
+        with self.assertRaises(EigenError):
+            evaluate("x", {"x": huge})
+
+    def test_slice_returns_deep_copy(self):
+        m = Matrix([[1, 2], [3, 4]])
+        original_hash = hash(m)
+        sliced = m[:]
+        sliced[0][0] = 9
+        self.assertEqual(m.to_list(), [[1.0, 2.0], [3.0, 4.0]])
+        self.assertEqual(hash(m), original_hash)
+
+    def test_format_round_trip_precision(self):
+        # >12 significant digits: %.12g would lose precision here.
+        value = 1.2345678901234567
+        self.assertEqual(float(format_number(value)), value)
+        self.assertEqual(float(format_value(value)), value)
+        m = Matrix([[value, 0.12345678901234568]])
+        self.assertEqual(parse_literal(m.format_literal()), m)
+        # Integral floats print as ints within exact-int range.
+        self.assertEqual(format_number(2.0), "2")
+        self.assertEqual(float(format_number(1e16)), 1e16)
+
+    def test_non_finite_env_value_rejected(self):
+        for bad_value in (math.inf, -math.inf, math.nan):
+            with self.subTest(value=bad_value):
+                with self.assertRaises(EigenError):
+                    evaluate("x", {"x": bad_value})
+
+    def test_assignment_overflow_does_not_poison_env(self):
+        with self.assertRaises(EigenError):
+            evaluate("X = 1e308 * 10", self.env)
+        self.assertNotIn("X", self.env)
+        evaluate("Y = 5", self.env)
+        with self.assertRaises(EigenError):
+            evaluate("Y = 1e308 + 1e308", self.env)
+        self.assertEqual(self.env["Y"], 5.0)
+        # Scalar overflow in a plain expression is also rejected.
+        with self.assertRaises(EigenError):
+            evaluate("1e308 * 10", self.env)
+        with self.assertRaises(EigenError):
+            evaluate("-1e308 - 1e308", self.env)
+
+    def test_evaluate_plus_format_overflow_path(self):
+        # The evaluate+format path used by REPL/argv must raise
+        # EigenError (handleable) rather than leaking/poisoning.
+        with self.assertRaises(EigenError):
+            format_value(evaluate("1e308 * 10", self.env))
+        with self.assertRaises(EigenError):
+            format_value(math.inf)
+
+    def test_argv_formatting_error_does_not_crash(self):
+        from eigen.__main__ import main
+
+        stderr = io.StringIO()
+        with mock.patch(
+            "eigen.__main__.format_value",
+            side_effect=EigenError("cannot format result"),
+        ):
+            with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                code = main(["1 + 1"])
+        self.assertEqual(code, 1)
+        self.assertIn("error: cannot format result", stderr.getvalue())
+
+    def test_repl_formatting_error_does_not_crash(self):
+        from eigen.__main__ import main
+
+        stdout = io.StringIO()
+        stdin = io.StringIO("1 + 1\n2 + 2\n")
+        with mock.patch(
+            "eigen.__main__.format_value",
+            side_effect=EigenError("cannot format result"),
+        ):
+            with mock.patch.object(sys, "stdin", stdin):
+                with redirect_stdout(stdout):
+                    code = main([])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            stdout.getvalue().count("error: cannot format result"), 2
+        )
 
 
 class TestFormatValue(unittest.TestCase):

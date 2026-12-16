@@ -23,11 +23,16 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 from collections import namedtuple
 
 from . import EigenError, Matrix, determinant, format_number, inverse, transpose
 
 __all__ = ["evaluate", "format_value"]
+
+# Serialises evaluate() so concurrent calls sharing one env dict cannot
+# lose read-modify-write updates. RLock allows safe re-entry.
+_EVALUATE_LOCK = threading.RLock()
 
 _Token = namedtuple("_Token", ("kind", "value"))
 
@@ -56,7 +61,10 @@ def _tokenize(text: str):
         match = _NUMBER_RE.match(text, pos)
         if match:
             raw = match.group(0)
-            value = float(raw)
+            try:
+                value = float(raw)
+            except OverflowError as exc:
+                raise EigenError(f"number out of range: {raw!r}") from exc
             if not math.isfinite(value):
                 raise EigenError(f"number out of range: {raw!r}")
             tokens.append(_Token("number", value))
@@ -80,15 +88,39 @@ def _type_name(value) -> str:
     return "matrix" if isinstance(value, Matrix) else "scalar"
 
 
+def _require_finite(value):
+    """Return ``value`` if finite, else raise EigenError (overflow)."""
+    if not math.isfinite(value):
+        raise EigenError("numeric result is not finite (overflow)")
+    return value
+
+
+def _require_finite_value(value):
+    """Reject non-finite scalars / matrix entries before committing."""
+    if isinstance(value, Matrix):
+        for row in value:
+            for entry in row:
+                _require_finite(entry)
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            converted = float(value)
+        except OverflowError as exc:
+            raise EigenError("numeric result is not finite (overflow)") from exc
+        _require_finite(converted)
+        return value
+    return value
+
+
 def _add_values(a, b, op: str):
     if op == "+":
         if isinstance(a, float) and isinstance(b, float):
-            return a + b
+            return _require_finite(a + b)
         if isinstance(a, Matrix) and isinstance(b, Matrix):
             return a + b
     else:
         if isinstance(a, float) and isinstance(b, float):
-            return a - b
+            return _require_finite(a - b)
         if isinstance(a, Matrix) and isinstance(b, Matrix):
             return a - b
     raise EigenError(f"cannot apply '{op}' to {_type_name(a)} and {_type_name(b)}")
@@ -96,7 +128,7 @@ def _add_values(a, b, op: str):
 
 def _mul_values(a, b):
     if isinstance(a, float) and isinstance(b, float):
-        return a * b
+        return _require_finite(a * b)
     if isinstance(a, Matrix) and isinstance(b, Matrix):
         return a * b
     if isinstance(a, Matrix) and isinstance(b, float):
@@ -107,8 +139,10 @@ def _mul_values(a, b):
 
 
 def _negate(value):
-    if isinstance(value, (float, Matrix)):
-        return -value if isinstance(value, Matrix) else -float(value)
+    if isinstance(value, Matrix):
+        return -value
+    if isinstance(value, float):
+        return _require_finite(-value)
     raise EigenError(f"cannot negate {_type_name(value)}")
 
 
@@ -157,6 +191,7 @@ class _Parser:
                     f"syntax error: unexpected {self._peek().value!r} "
                     "after expression"
                 )
+            _require_finite_value(value)
             self.env[name] = value
             return value
         value = self._parse_expr()
@@ -208,8 +243,16 @@ class _Parser:
             if isinstance(value, bool):
                 raise EigenError(f"invalid value for variable {name!r}")
             if isinstance(value, int):
-                return float(value)
-            if isinstance(value, (float, Matrix)):
+                try:
+                    converted = float(value)
+                except OverflowError as exc:
+                    raise EigenError(
+                        f"invalid value for variable {name!r}"
+                    ) from exc
+                return _require_finite(converted)
+            if isinstance(value, float):
+                return _require_finite(value)
+            if isinstance(value, Matrix):
                 return value
             raise EigenError(f"invalid value for variable {name!r}")
         if token.kind == "(":
@@ -241,7 +284,13 @@ class _Parser:
             )
         matrix = _require_matrix(args[0], name)
         if fn == "det":
-            return float(determinant(matrix))
+            try:
+                det_value = float(determinant(matrix))
+            except OverflowError as exc:
+                raise EigenError(
+                    "numeric result is not finite (overflow)"
+                ) from exc
+            return _require_finite(det_value)
         if fn == "inverse":
             return inverse(matrix)
         return transpose(matrix)
@@ -260,7 +309,13 @@ class _Parser:
                 entry = self._parse_expr()
                 if isinstance(entry, Matrix) or isinstance(entry, bool):
                     raise EigenError("matrix entries must be scalars")
-                row.append(float(entry))
+                try:
+                    entry_value = float(entry)
+                except (OverflowError, TypeError, ValueError) as exc:
+                    raise EigenError(
+                        "matrix entries must be scalars"
+                    ) from exc
+                row.append(_require_finite(entry_value))
                 if self._peek().kind == ",":
                     self._advance()
                     continue
@@ -282,21 +337,23 @@ def evaluate(expr, env=None):
     store into it and also return the assigned value.  When ``env`` is
     omitted a fresh, throw-away environment is used.
     """
-    if not isinstance(expr, str):
-        raise EigenError("expression must be a string")
-    if env is None:
-        env = {}
-    if not isinstance(env, dict):
-        raise EigenError("env must be a dict")
-    parser = _Parser(_tokenize(expr), env)
-    return parser.parse()
+    with _EVALUATE_LOCK:
+        if not isinstance(expr, str):
+            raise EigenError("expression must be a string")
+        if env is None:
+            env = {}
+        if not isinstance(env, dict):
+            raise EigenError("env must be a dict")
+        parser = _Parser(_tokenize(expr), env)
+        return parser.parse()
 
 
 def format_value(value) -> str:
     """Format a scalar or Matrix for display.
 
-    Scalars use ``%g``-style trimmed formatting (no trailing ``.0``);
-    matrices print rows space-separated on separate lines.
+    Scalars use the shortest round-trip formatting of
+    :func:`~eigen.format_number` (no trailing ``.0`` for integral
+    values); matrices print rows space-separated on separate lines.
     """
     if isinstance(value, Matrix):
         return "\n".join(
