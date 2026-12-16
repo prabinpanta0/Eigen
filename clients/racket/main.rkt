@@ -9,7 +9,13 @@
 ;; matrix literal. Errors print "error: ..." and exit 1; bad usage
 ;; prints usage and exits 2.
 
-(require "eigen.rkt")
+(require racket/math
+         "eigen.rkt")
+
+;; Racket base has no finite? predicate (and real? accepts +nan.0
+;; and ±inf.0), so define it via racket/math's nan?/infinite?.
+(define (finite? x)
+  (and (real? x) (not (nan? x)) (not (infinite? x))))
 
 (define (usage)
   (eprintf "usage: racket main.rkt <op> <a> [b]\n")
@@ -20,8 +26,8 @@
 
 (define (parse-scalar s)
   (define v (string->number s))
-  (unless (and v (real? v))
-    (error 'eigen (format "invalid scalar: ~a" s)))
+  (unless (and v (real? v) (finite? v))
+    (error 'eigen (format "invalid scalar: ~a" (sanitize s))))
   v)
 
 (define (run args)
@@ -45,7 +51,7 @@
 (define (main)
   (with-handlers ([exn:fail?
                    (lambda (e)
-                     (eprintf "error: ~a\n" (exn-message e))
+                     (eprintf "error: ~a\n" (sanitize (exn-message e)))
                      (exit 1))])
     (run (vector->list (current-command-line-arguments)))))
 

@@ -18,19 +18,33 @@
 ;;
 ;; All validation failures raise (error 'eigen "...").
 
-(require racket/string)
+(require racket/string
+         racket/math)
 
 (provide add sub mul scale transpose det inverse
          parse-literal format-literal matrix->string
-         matrix-rows matrix-cols)
+         matrix-rows matrix-cols
+         sanitize)
 
 (define pivot-tol 1e-12)
+
+;; Racket base has no finite? predicate (and real? accepts +nan.0
+;; and ±inf.0), so define it via racket/math's nan?/infinite?.
+(define (finite? x)
+  (and (real? x) (not (nan? x)) (not (infinite? x))))
+
+;; Replace control characters (incl. ESC) so untrusted input cannot
+;; inject terminal escapes into messages printed by callers.
+(define (sanitize s)
+  (regexp-replace* #px"[\u0000-\u001f\u007f]" s "?"))
 
 ;; ------------------------------------------------------------------
 ;; Validation / normalization
 
 (define (fail who fmt . args)
-  (error 'eigen (apply format (string-append (symbol->string who) ": " fmt) args)))
+  ;; Sanitize the final message so no interpolated untrusted input
+  ;; can smuggle terminal escapes to the CLI.
+  (error 'eigen (sanitize (apply format (string-append (symbol->string who) ": " fmt) args))))
 
 (define (row->list row who)
   (cond
@@ -55,8 +69,8 @@
     (unless (= (length row) cols)
       (fail who "matrix is ragged: row ~a has ~a entries, expected ~a" i (length row) cols))
     (for ([x (in-list row)])
-      (unless (real? x)
-        (fail who "matrix entry is not a real number: ~a" x))))
+      (unless (and (real? x) (finite? x))
+        (fail who "matrix entry is not a finite real number: ~a" x))))
   (list->vector (map list->vector rows)))
 
 (define (matrix-rows m [who 'eigen])
@@ -108,11 +122,11 @@
 ;; a number is also accepted for convenience.
 (define (scale a b)
   (cond
-    [(and (real? a) (not (real? b)))
+    [(and (real? a) (finite? a) (not (real? b)))
      (define-values (m r c) (dimensions b 'scale))
      (for/vector ([row (in-vector m)])
        (for/vector ([x (in-vector row)]) (* a x)))]
-    [(and (not (real? a)) (real? b))
+    [(and (not (real? a)) (real? b) (finite? b))
      (scale b a)]
     [else (fail 'scale "expected (scale scalar matrix), got: ~a ~a" a b)]))
 
@@ -123,7 +137,7 @@
       (vector-ref (vector-ref m i) j))))
 
 ;; Row index (among rows >= k) with the largest |entry| in column k;
-;; also returns that pivot value and whether it is singular (< tol).
+;; also returns that pivot value and whether it is singular (<= tol).
 (define (find-pivot! aug k n who)
   (define best-row k)
   (define best-abs (abs (vector-ref (vector-ref aug k) k)))
@@ -152,7 +166,7 @@
   (define sign 1)
   (for ([k (in-range n)])
     (define-values (piv-row piv-val) (find-pivot! aug k n 'det))
-    (when (< (abs piv-val) pivot-tol)
+    (when (<= (abs piv-val) pivot-tol)
       (set! sign 0)) ; singular: determinant is 0
     (unless (zero? sign)
       (when (not (= piv-row k))
@@ -185,7 +199,7 @@
           [else 0]))))
   (for ([k (in-range n)])
     (define-values (piv-row piv-val) (find-pivot! aug k n 'inverse))
-    (when (< (abs piv-val) pivot-tol)
+    (when (<= (abs piv-val) pivot-tol)
       (fail 'inverse "matrix is singular (pivot ~a at column ~a)" piv-val k))
     (swap-rows! aug piv-row k)
     ;; Normalize pivot row.
@@ -213,6 +227,13 @@
 (define (format-number x)
   (cond
     [(integer? x) (number->string (inexact->exact x))]
+    ;; Exact non-integer that underflows to 0.0 when made inexact:
+    ;; print it exactly (string->number re-parses rationals) rather
+    ;; than losing the value as "0". (exact->inexact is Racket's
+    ;; `inexact` for exact inputs.)
+    [(and (rational? x) (not (integer? x)) (exact? x)
+          (zero? (exact->inexact x)) (not (zero? x)))
+     (number->string x)]
     [(exact? x) (~a (exact->inexact x))]
     [else (~a x)]))
 
@@ -234,13 +255,14 @@
   (define rows
     (for/list ([rs (in-list row-strs)])
       (when (string=? (string-trim rs) "")
-        (fail 'parse-literal "empty row in literal: ~a" s))
+        (fail 'parse-literal "empty row in literal: ~a" (sanitize s)))
       (for/list ([es (in-list (regexp-split #rx"," rs))])
         (define e (string-trim es))
         (when (string=? e "")
-          (fail 'parse-literal "empty entry in literal: ~a" s))
+          (fail 'parse-literal "empty entry in literal: ~a" (sanitize s)))
         (define v (string->number e))
-        (unless (and v (real? v))
-          (fail 'parse-literal "invalid number ~a in literal: ~a" e s))
+        (unless (and v (real? v) (finite? v))
+          (fail 'parse-literal "invalid number ~a in literal: ~a"
+                (sanitize e) (sanitize s)))
         v)))
   (normalize-matrix rows 'parse-literal))

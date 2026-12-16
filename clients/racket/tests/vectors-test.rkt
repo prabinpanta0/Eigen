@@ -168,3 +168,69 @@
 (check-exn exn:fail?
            (lambda () (mul (parse-literal "1,2,3;4,5,6") (parse-literal "1,2;3,4")))
            "mul dimension mismatch")
+
+;; --- Non-finite rejection. ------------------------------------------
+;; Note: in Racket (string->number "nan") and "+inf" are #f; the
+;; spellings that actually parse to non-finite reals are "+nan.0"
+;; and "+inf.0"/"-inf.0", which real? accepts but finite? rejects.
+
+(check-exn exn:fail? (lambda () (parse-literal "nan,1;2,3")) "nan literal rejected")
+(check-exn exn:fail? (lambda () (parse-literal "+nan.0,1;2,3")) "+nan.0 literal rejected")
+(check-exn exn:fail? (lambda () (parse-literal "+inf.0,1;2,3")) "+inf.0 literal rejected")
+(check-exn exn:fail? (lambda () (parse-literal "-inf.0,1;2,3")) "-inf.0 literal rejected")
+(check-exn exn:fail?
+           (lambda () (add (vector (vector +nan.0 1) (vector 2 3))
+                           (parse-literal "1,1;1,1")))
+           "add with NaN matrix rejected")
+(check-exn exn:fail?
+           (lambda () (add (vector (vector +inf.0 1) (vector 2 3))
+                           (parse-literal "1,1;1,1")))
+           "add with +inf matrix rejected")
+(check-exn exn:fail?
+           (lambda () (scale +nan.0 (parse-literal "1,2;3,4")))
+           "scale by NaN rejected")
+(check-exn exn:fail?
+           (lambda () (scale +inf.0 (parse-literal "1,2;3,4")))
+           "scale by +inf rejected")
+
+;; --- Pivot boundary: |pivot| <= 1e-12 is singular. ------------------
+
+(check-equal? (det (vector (vector 1e-12))) 0
+              "det of [[1e-12]] at pivot boundary is 0")
+(check-equal? (det (parse-literal "1e-12")) 0
+              "det of parsed [[1e-12]] at pivot boundary is 0")
+(check-exn exn:fail? (lambda () (inverse (vector (vector 1e-12))))
+           "inverse of [[1e-12]] at pivot boundary is singular")
+(check-exn exn:fail? (lambda () (inverse (parse-literal "1e-12")))
+           "inverse of parsed [[1e-12]] at pivot boundary is singular")
+
+;; --- Exact-rationals that underflow to 0.0 when made inexact. -------
+
+;; Prescribed case: 1/10^21 made inexact is 1e-21 (not zero), and
+;; its formatted literal must not collapse to "0".
+(define tiny-1e21 (vector (vector (/ 1 1000000000000000000000))))
+(check-not-equal? (format-literal tiny-1e21) "0"
+                  "format of exact 1/1000000000000000000000 is not 0")
+(check-not-equal? (vector-ref (vector-ref (parse-literal (format-literal tiny-1e21)) 0) 0) 0
+                  "exact 1/1000000000000000000000 round-trips nonzero")
+
+;; True underflow: 1/10^400 becomes exactly 0.0 inexactly, so
+;; format-number must print the exact rational instead.
+(define tiny-underflow (vector (vector (/ 1 (expt 10 400)))))
+(check-not-equal? (format-literal tiny-underflow) "0"
+                  "format of exact 1/10^400 underflow is not 0")
+(check-equal? (parse-literal (format-literal tiny-underflow)) tiny-underflow
+              "exact 1/10^400 underflow round-trips exactly")
+
+;; --- Terminal-escape sanitization. ----------------------------------
+
+(define esc-msg
+  (with-handlers ([exn:fail? (lambda (e) (exn-message e))])
+    (parse-literal "1,\u001b[31mX;3,4")
+    "no error raised"))
+(check-not-equal? esc-msg "no error raised"
+                  "ESC-containing literal raises an error")
+(check-false (regexp-match? #rx"\u001b" esc-msg)
+             "parse-literal error message contains no raw ESC")
+(check-false (string-contains? esc-msg "\u001b")
+             "parse-literal error message contains no raw ESC (string check)")
