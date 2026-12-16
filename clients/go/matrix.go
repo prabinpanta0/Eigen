@@ -7,8 +7,46 @@ import (
 	"strings"
 )
 
-// pivotTolerance is the threshold below which a pivot is treated as zero.
+// pivotTolerance is the threshold below which a pivot is treated as zero:
+// a pivot whose magnitude is <= pivotTolerance counts as zero/singular.
+// The absolute cutoff is the cross-client contract (it matches the C++
+// engine, and all other clients apply exactly this bound). It is
+// deliberate — do NOT make it scale-aware.
 const pivotTolerance = 1e-12
+
+// maxInt is the maximum int value, used for dimension-overflow checks.
+const maxInt = int(^uint(0) >> 1)
+
+// dimsOverflow reports whether rows*cols would overflow int.
+func dimsOverflow(rows, cols int) bool {
+	return cols != 0 && rows > maxInt/cols
+}
+
+func isFinite(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+// validateFinite reports an error if any entry of data is NaN or ±Inf.
+func validateFinite(data []float64) error {
+	for i, v := range data {
+		if !isFinite(v) {
+			return fmt.Errorf("non-finite matrix entry at index %d: %v", i, v)
+		}
+	}
+	return nil
+}
+
+// normalizeZero maps -0.0 to 0.0 so it formats as "0", not "-0".
+func normalizeZero(v float64) float64 {
+	if v == 0 {
+		v = 0
+	}
+	return v
+}
+
+func formatNumber(v float64) string {
+	return strconv.FormatFloat(normalizeZero(v), 'g', -1, 64)
+}
 
 // Matrix is a dense matrix stored in row-major order.
 type Matrix struct {
@@ -24,8 +62,14 @@ func NewMatrix(rows, cols int, data ...float64) (Matrix, error) {
 	if rows <= 0 || cols <= 0 {
 		return Matrix{}, fmt.Errorf("invalid matrix dimensions %dx%d: rows and cols must be positive", rows, cols)
 	}
+	if dimsOverflow(rows, cols) {
+		return Matrix{}, fmt.Errorf("invalid matrix dimensions %dx%d: rows*cols overflows int", rows, cols)
+	}
 	if len(data) != rows*cols {
 		return Matrix{}, fmt.Errorf("invalid data length %d for %dx%d matrix: expected %d values", len(data), rows, cols, rows*cols)
+	}
+	if err := validateFinite(data); err != nil {
+		return Matrix{}, err
 	}
 	cp := make([]float64, len(data))
 	copy(cp, data)
@@ -42,6 +86,9 @@ func FromRows(rows [][]float64) (Matrix, error) {
 	if cols == 0 {
 		return Matrix{}, fmt.Errorf("invalid matrix: rows must not be empty")
 	}
+	if dimsOverflow(len(rows), cols) {
+		return Matrix{}, fmt.Errorf("invalid matrix dimensions %dx%d: rows*cols overflows int", len(rows), cols)
+	}
 	data := make([]float64, 0, len(rows)*cols)
 	for i, row := range rows {
 		if len(row) != cols {
@@ -57,15 +104,24 @@ func (m Matrix) validate() error {
 	if m.Rows <= 0 || m.Cols <= 0 {
 		return fmt.Errorf("invalid matrix dimensions %dx%d: rows and cols must be positive", m.Rows, m.Cols)
 	}
+	if dimsOverflow(m.Rows, m.Cols) {
+		return fmt.Errorf("invalid matrix dimensions %dx%d: rows*cols overflows int", m.Rows, m.Cols)
+	}
 	if len(m.Data) != m.Rows*m.Cols {
 		return fmt.Errorf("invalid data length %d for %dx%d matrix: expected %d values", len(m.Data), m.Rows, m.Cols, m.Rows*m.Cols)
 	}
-	return nil
+	return validateFinite(m.Data)
 }
 
 // At returns the element at row i, column j. It panics if out of range,
 // mirroring slice indexing.
 func (m Matrix) At(i, j int) float64 {
+	if i < 0 || i >= m.Rows {
+		panic(fmt.Sprintf("matrix index out of range: row %d out of bounds for %dx%d matrix", i, m.Rows, m.Cols))
+	}
+	if j < 0 || j >= m.Cols {
+		panic(fmt.Sprintf("matrix index out of range: column %d out of bounds for %dx%d matrix", j, m.Rows, m.Cols))
+	}
 	return m.Data[i*m.Cols+j]
 }
 
@@ -84,6 +140,9 @@ func Add(a, b Matrix) (Matrix, error) {
 	for i := range a.Data {
 		data[i] = a.Data[i] + b.Data[i]
 	}
+	if err := validateFinite(data); err != nil {
+		return Matrix{}, fmt.Errorf("add: %w", err)
+	}
 	return Matrix{Rows: a.Rows, Cols: a.Cols, Data: data}, nil
 }
 
@@ -101,6 +160,9 @@ func Sub(a, b Matrix) (Matrix, error) {
 	data := make([]float64, len(a.Data))
 	for i := range a.Data {
 		data[i] = a.Data[i] - b.Data[i]
+	}
+	if err := validateFinite(data); err != nil {
+		return Matrix{}, fmt.Errorf("sub: %w", err)
 	}
 	return Matrix{Rows: a.Rows, Cols: a.Cols, Data: data}, nil
 }
@@ -128,6 +190,9 @@ func Mul(a, b Matrix) (Matrix, error) {
 			}
 		}
 	}
+	if err := validateFinite(data); err != nil {
+		return Matrix{}, fmt.Errorf("mul: %w", err)
+	}
 	return Matrix{Rows: a.Rows, Cols: b.Cols, Data: data}, nil
 }
 
@@ -136,9 +201,15 @@ func Scale(m Matrix, scalar float64) (Matrix, error) {
 	if err := m.validate(); err != nil {
 		return Matrix{}, err
 	}
+	if !isFinite(scalar) {
+		return Matrix{}, fmt.Errorf("scale: non-finite scalar: %v", scalar)
+	}
 	data := make([]float64, len(m.Data))
 	for i, v := range m.Data {
 		data[i] = scalar * v
+	}
+	if err := validateFinite(data); err != nil {
+		return Matrix{}, fmt.Errorf("scale: %w", err)
 	}
 	return Matrix{Rows: m.Rows, Cols: m.Cols, Data: data}, nil
 }
@@ -179,7 +250,7 @@ func Det(m Matrix) (float64, error) {
 				pivot = r
 			}
 		}
-		if maxAbs < pivotTolerance {
+		if maxAbs <= pivotTolerance {
 			return 0, nil
 		}
 		if pivot != col {
@@ -230,7 +301,7 @@ func Inverse(m Matrix) (Matrix, error) {
 				pivot = r
 			}
 		}
-		if maxAbs < pivotTolerance {
+		if maxAbs <= pivotTolerance {
 			return Matrix{}, fmt.Errorf("singular matrix: cannot invert a singular matrix (pivot %d too small)", col)
 		}
 		if pivot != col {
@@ -300,6 +371,10 @@ func ParseLiteral(s string) (Matrix, error) {
 			if err != nil {
 				return Matrix{}, fmt.Errorf("invalid matrix literal: cannot parse %q at row %d, column %d: %v", entryStr, i, j, err)
 			}
+			// ParseFloat accepts "NaN"/"±Inf" spellings; reject them.
+			if !isFinite(v) {
+				return Matrix{}, fmt.Errorf("invalid matrix literal: non-finite entry %q at row %d, column %d", entryStr, i, j)
+			}
 			row = append(row, v)
 		}
 		if cols == -1 {
@@ -313,9 +388,12 @@ func ParseLiteral(s string) (Matrix, error) {
 }
 
 // Format renders m in the literal format parsed by ParseLiteral: rows
-// separated by ';', entries by ','.
+// separated by ';', entries by ','. Negative zero is normalized to "0".
+// Format has no error return, so it returns "" for invalid matrices
+// (including hand-built structs whose dimensions overflow int, where
+// rows*cols could otherwise wrap around and spuriously match len(Data)).
 func Format(m Matrix) string {
-	if m.Rows <= 0 || m.Cols <= 0 || len(m.Data) != m.Rows*m.Cols {
+	if m.Rows <= 0 || m.Cols <= 0 || dimsOverflow(m.Rows, m.Cols) || len(m.Data) != m.Rows*m.Cols {
 		return ""
 	}
 	var sb strings.Builder
@@ -327,7 +405,7 @@ func Format(m Matrix) string {
 			if j > 0 {
 				sb.WriteByte(',')
 			}
-			sb.WriteString(strconv.FormatFloat(m.Data[i*m.Cols+j], 'g', -1, 64))
+			sb.WriteString(formatNumber(m.Data[i*m.Cols+j]))
 		}
 	}
 	return sb.String()

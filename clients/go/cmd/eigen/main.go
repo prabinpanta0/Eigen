@@ -94,6 +94,10 @@ func main() {
 			if err != nil {
 				fail(err.Error())
 			}
+			// Normalize -0.0 to 0, same as eigen.Format does for entries.
+			if d == 0 {
+				d = 0
+			}
 			fmt.Println(strconv.FormatFloat(d, 'g', -1, 64))
 		case "inverse":
 			result, err := eigen.Inverse(a)

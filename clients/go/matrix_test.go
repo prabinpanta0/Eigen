@@ -189,7 +189,8 @@ func TestVectors(t *testing.T) {
 					t.Fatalf("case %s (%s): dimension mismatch: got %dx%d (%s), want %dx%d", c.name, c.op, got.Rows, got.Cols, Format(got), c.expect.Rows, c.expect.Cols)
 				}
 				for i := range c.expect.Data {
-					if math.Abs(got.Data[i]-c.expect.Data[i]) > c.tol {
+					// NaN comparisons are always false, so check NaN explicitly.
+					if math.IsNaN(got.Data[i]) || math.IsNaN(c.expect.Data[i]) || math.IsNaN(got.Data[i]-c.expect.Data[i]) || math.Abs(got.Data[i]-c.expect.Data[i]) > c.tol {
 						t.Fatalf("case %s (%s): element %d: got %v, want %v (tol %v); got %s, want %s", c.name, c.op, i, got.Data[i], c.expect.Data[i], c.tol, Format(got), Format(c.expect))
 					}
 				}
@@ -205,7 +206,8 @@ func matricesNearEqual(a, b Matrix, tol float64) bool {
 		return false
 	}
 	for i := range a.Data {
-		if math.Abs(a.Data[i]-b.Data[i]) > tol {
+		// NaN comparisons are always false, so check NaN explicitly.
+		if math.IsNaN(a.Data[i]) || math.IsNaN(b.Data[i]) || math.IsNaN(a.Data[i]-b.Data[i]) || math.Abs(a.Data[i]-b.Data[i]) > tol {
 			return false
 		}
 	}
@@ -331,7 +333,149 @@ func TestOperationErrors(t *testing.T) {
 	}
 	// Det of a singular matrix is 0, not an error.
 	d, err := Det(singular)
-	if err != nil || math.Abs(d) > 1e-9 {
+	if err != nil || math.IsNaN(d) || math.IsInf(d, 0) || math.Abs(d) > 1e-9 {
 		t.Errorf("Det(singular) = %v, %v; want 0, nil", d, err)
+	}
+}
+
+func TestConstructorsRejectNonFinite(t *testing.T) {
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if _, err := NewMatrix(1, 2, v, 1); err == nil {
+			t.Errorf("NewMatrix with %v: expected error", v)
+		}
+		if _, err := FromRows([][]float64{{1, v}, {3, 4}}); err == nil {
+			t.Errorf("FromRows with %v: expected error", v)
+		}
+	}
+}
+
+func TestParseLiteralRejectsNonFinite(t *testing.T) {
+	bad := []string{
+		"NaN,1;2,3",
+		"Inf",
+		"1,2;3,-Inf",
+		"+Inf,1;2,3",
+		"nan",
+	}
+	for _, s := range bad {
+		if m, err := ParseLiteral(s); err == nil {
+			t.Errorf("ParseLiteral(%q): expected error, got %s", s, Format(m))
+		}
+	}
+}
+
+func TestArithmeticRejectsNonFinite(t *testing.T) {
+	m, err := NewMatrix(1, 2, 1, 2)
+	if err != nil {
+		t.Fatalf("NewMatrix: %v", err)
+	}
+	if _, err := Scale(m, math.NaN()); err == nil {
+		t.Error("Scale by NaN: expected error")
+	}
+	if _, err := Scale(m, math.Inf(1)); err == nil {
+		t.Error("Scale by +Inf: expected error")
+	}
+	if _, err := Scale(m, math.Inf(-1)); err == nil {
+		t.Error("Scale by -Inf: expected error")
+	}
+	big, _ := NewMatrix(1, 2, 1e308, 1e308)
+	negBig, _ := NewMatrix(1, 2, -1e308, -1e308)
+	if _, err := Add(big, big); err == nil {
+		t.Error("Add overflow to +Inf: expected error")
+	}
+	if _, err := Sub(negBig, big); err == nil {
+		t.Error("Sub overflow to -Inf: expected error")
+	}
+	sq, _ := NewMatrix(2, 2, 1e308, 0, 0, 1e308)
+	if _, err := Mul(sq, sq); err == nil {
+		t.Error("Mul overflow to +Inf: expected error")
+	}
+	if _, err := Scale(big, 10); err == nil {
+		t.Error("Scale overflow to +Inf: expected error")
+	}
+}
+
+func TestAtPanicsOutOfRange(t *testing.T) {
+	m, err := NewMatrix(2, 2, 1, 2, 3, 4)
+	if err != nil {
+		t.Fatalf("NewMatrix: %v", err)
+	}
+	if got := m.At(1, 1); got != 4 {
+		t.Errorf("At(1,1) = %v, want 4", got)
+	}
+	for _, tc := range [][2]int{{0, 2}, {2, 0}, {-1, 0}, {0, -1}, {5, 5}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("At(%d,%d): expected panic", tc[0], tc[1])
+				}
+			}()
+			_ = m.At(tc[0], tc[1])
+		}()
+	}
+}
+
+func TestFormatNegativeZero(t *testing.T) {
+	negZero := math.Copysign(0, -1)
+	if !math.Signbit(negZero) {
+		t.Fatalf("Copysign(0,-1) = %v, Signbit = false", negZero)
+	}
+	m, err := NewMatrix(1, 2, negZero, 1)
+	if err != nil {
+		t.Fatalf("NewMatrix: %v", err)
+	}
+	if got := Format(m); got != "0,1" {
+		t.Errorf("Format(-0,1) = %q, want %q", got, "0,1")
+	}
+	// Also via a parsed "-0" literal.
+	pm, err := ParseLiteral("-0,1")
+	if err != nil {
+		t.Fatalf("ParseLiteral(-0,1): %v", err)
+	}
+	if got := Format(pm); got != "0,1" {
+		t.Errorf("Format(ParseLiteral(-0,1)) = %q, want %q", got, "0,1")
+	}
+}
+
+func TestHugeDimensionsRejected(t *testing.T) {
+	// (1<<62)*4 wraps to 0 on 64-bit int, matching a zero-length Data
+	// slice if the overflow were not checked first.
+	if _, err := NewMatrix(1<<62, 4); err == nil {
+		t.Error("NewMatrix(1<<62, 4, no data): expected overflow error")
+	}
+	// Format has no error return: it returns "" for an overflowed
+	// hand-built struct.
+	hand := Matrix{Rows: 1 << 62, Cols: 4, Data: []float64{}}
+	if got := Format(hand); got != "" {
+		t.Errorf("Format(overflowed hand-built) = %q, want %q", got, "")
+	}
+	if _, err := Det(hand); err == nil {
+		t.Error("Det(overflowed hand-built): expected error")
+	}
+}
+
+func TestPivotExactlyAtTolerance(t *testing.T) {
+	// Pivot magnitude == pivotTolerance (1e-12) counts as zero/singular.
+	m, err := NewMatrix(1, 1, 1e-12)
+	if err != nil {
+		t.Fatalf("NewMatrix: %v", err)
+	}
+	d, err := Det(m)
+	if err != nil {
+		t.Fatalf("Det([1e-12]): unexpected error: %v", err)
+	}
+	if d != 0 || math.Signbit(d) {
+		t.Errorf("Det([1e-12]) = %v, want 0", d)
+	}
+	if _, err := Inverse(m); err == nil {
+		t.Error("Inverse([1e-12]): expected singular error")
+	}
+	// Just above the cutoff is not singular (sanity check on the boundary).
+	m2, err := NewMatrix(1, 1, 2e-12)
+	if err != nil {
+		t.Fatalf("NewMatrix: %v", err)
+	}
+	if _, err := Inverse(m2); err != nil {
+		t.Errorf("Inverse([2e-12]): unexpected error: %v", err)
 	}
 }
