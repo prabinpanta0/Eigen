@@ -8,11 +8,13 @@ defmodule Eigen do
 
   All validation failures (dimension mismatch, non-square operand where
   a square matrix is required, singular matrix for `inverse/1`, ragged
-  or empty construction) raise `ArgumentError` with a descriptive
-  message.
+  or empty construction, malformed hand-built structs) raise
+  `ArgumentError` with a descriptive message.
   """
 
-  @pivot_tol 1.0e-12
+  # A pivot is singular when its magnitude is at or below this fraction
+  # of the largest entry of the input matrix (see `pivot_eps/1`).
+  @pivot_rel_tol 1.0e-12
 
   defstruct [:rows, :cols, :data]
 
@@ -31,7 +33,9 @@ defmodule Eigen do
 
   Raises `ArgumentError` if the list is empty, any row is empty or not a
   list, rows have differing lengths (ragged), or any entry is not a
-  number.
+  number. Nested lists are rejected as cells before any flattening:
+  a cell such as `[1, 2]` is not a number and must not be expanded
+  into extra entries.
   """
   @spec from_rows([[number()]]) :: t()
   def from_rows([]) do
@@ -62,6 +66,15 @@ defmodule Eigen do
               "ragged matrix: all rows must have the same length " <>
                 "(expected #{cols}, got #{length(row)})"
       end
+
+      # Reject nested/non-numeric cells BEFORE flattening, so a cell
+      # like [1, 2] cannot silently expand into extra entries.
+      Enum.each(row, fn cell ->
+        unless is_number(cell) do
+          raise ArgumentError,
+                "matrix entries must be numbers, got: #{inspect(cell)}"
+        end
+      end)
     end)
 
     data =
@@ -180,6 +193,8 @@ defmodule Eigen do
   @doc "Add two matrices of identical dimensions."
   @spec add(t(), t()) :: t()
   def add(%__MODULE__{} = a, %__MODULE__{} = b) do
+    validate_struct!(a)
+    validate_struct!(b)
     ensure_same_shape!(a, b, "add")
 
     %__MODULE__{
@@ -197,6 +212,8 @@ defmodule Eigen do
   @doc "Subtract `b` from `a`; both must have identical dimensions."
   @spec sub(t(), t()) :: t()
   def sub(%__MODULE__{} = a, %__MODULE__{} = b) do
+    validate_struct!(a)
+    validate_struct!(b)
     ensure_same_shape!(a, b, "sub")
 
     %__MODULE__{
@@ -214,6 +231,9 @@ defmodule Eigen do
   @doc "Multiply two matrices: `a` is m×k, `b` must be k×n, result is m×n."
   @spec mul(t(), t()) :: t()
   def mul(%__MODULE__{} = a, %__MODULE__{} = b) do
+    validate_struct!(a)
+    validate_struct!(b)
+
     if a.cols != b.rows do
       raise ArgumentError,
             "dimension mismatch for mul: cannot multiply #{a.rows}x#{a.cols} by " <>
@@ -241,6 +261,7 @@ defmodule Eigen do
   @doc "Scale a matrix by a numeric scalar: `scale(matrix, scalar)`."
   @spec scale(t(), number()) :: t()
   def scale(%__MODULE__{} = matrix, scalar) when is_number(scalar) do
+    validate_struct!(matrix)
     factor = scalar * 1.0
 
     %__MODULE__{
@@ -262,6 +283,8 @@ defmodule Eigen do
   @doc "Transpose a matrix."
   @spec transpose(t()) :: t()
   def transpose(%__MODULE__{} = matrix) do
+    validate_struct!(matrix)
+
     data =
       for j <- 0..(matrix.cols - 1),
           i <- 0..(matrix.rows - 1) do
@@ -277,19 +300,22 @@ defmodule Eigen do
 
   @doc """
   Determinant of a square matrix, via Gaussian elimination with partial
-  pivoting. Returns `0.0` when a pivot at or below `1e-12` is encountered.
+  pivoting. Returns `0.0` when a pivot at or below the scale-aware
+  tolerance (`1e-12 * max|entry|`) is encountered.
   Raises `ArgumentError` for non-square matrices.
   """
   @spec det(t()) :: float()
   def det(%__MODULE__{} = matrix) do
+    validate_struct!(matrix)
     ensure_square!(matrix, "det")
+    eps = pivot_eps(matrix)
     n = matrix.rows
 
     result =
       Enum.reduce_while(0..(n - 1), {to_rows(matrix), 1.0}, fn k, {rows, acc} ->
         {pivot_idx, pivot_val} = find_pivot(rows, k)
 
-        if abs(pivot_val) <= @pivot_tol do
+        if abs(pivot_val) <= eps do
           {:halt, :singular}
         else
           {rows, sign} =
@@ -335,11 +361,14 @@ defmodule Eigen do
   @doc """
   Inverse of a square matrix via Gauss-Jordan elimination with partial
   pivoting. Raises `ArgumentError` for non-square matrices and for
-  singular matrices (pivot at or below `1e-12`).
+  singular matrices (pivot at or below the scale-aware tolerance,
+  `1e-12 * max|entry|`).
   """
   @spec inverse(t()) :: t()
   def inverse(%__MODULE__{} = matrix) do
+    validate_struct!(matrix)
     ensure_square!(matrix, "inverse")
+    eps = pivot_eps(matrix)
     n = matrix.rows
 
     augmented =
@@ -355,7 +384,7 @@ defmodule Eigen do
       Enum.reduce_while(0..(n - 1), augmented, fn k, rows ->
         {pivot_idx, pivot_val} = find_pivot(rows, k)
 
-        if abs(pivot_val) <= @pivot_tol do
+        if abs(pivot_val) <= eps do
           {:halt, :singular}
         else
           rows = if pivot_idx == k, do: rows, else: swap_rows(rows, k, pivot_idx)
@@ -409,6 +438,43 @@ defmodule Eigen do
   # ---------------------------------------------------------------------
   # Internals
   # ---------------------------------------------------------------------
+
+  # Scale-aware pivot tolerance: eps = 1e-12 * max|entry| over the
+  # input matrix (0.0 for an all-zero matrix, where a zero pivot is
+  # still singular via 0 <= 0).
+  defp pivot_eps(%__MODULE__{data: data}) do
+    max_abs =
+      Enum.reduce(data, 0.0, fn x, acc -> max(acc, abs(x)) end)
+
+    @pivot_rel_tol * max_abs
+  end
+
+  # Reject hand-built structs whose data does not match their declared
+  # dimensions, or with non-numeric/non-finite entries.
+  defp validate_struct!(%__MODULE__{rows: rows, cols: cols, data: data} = matrix) do
+    cond do
+      not (is_integer(rows) and is_integer(cols) and rows > 0 and cols > 0) ->
+        raise ArgumentError,
+              "malformed %Eigen{} matrix: invalid dimensions " <>
+                "#{inspect(rows)}x#{inspect(cols)}"
+
+      not is_list(data) or length(data) != rows * cols ->
+        raise ArgumentError,
+              "malformed %Eigen{} matrix: data length " <>
+                "#{if is_list(data), do: length(data), else: inspect(data)} " <>
+                "does not match dimensions #{rows}x#{cols}"
+
+      true ->
+        Enum.each(data, fn x ->
+          unless is_number(x) and x == x and x != :infinity and x != :neg_infinity do
+            raise ArgumentError,
+                  "malformed %Eigen{} matrix: entry is not a finite number: #{inspect(x)}"
+          end
+        end)
+
+        matrix
+    end
+  end
 
   defp at(%__MODULE__{cols: cols, data: data}, row, col) do
     Enum.at(data, row * cols + col)

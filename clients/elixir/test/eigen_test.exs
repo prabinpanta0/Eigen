@@ -26,8 +26,11 @@ defmodule EigenVectorParser do
 
     rest =
       case rest do
-        ["end" | tail] -> tail
-        _ -> rest
+        ["end" | tail] ->
+          tail
+
+        other ->
+          raise "malformed vectors.txt: expected 'end' after case #{name}, got: #{inspect(List.first(other))}"
       end
 
     test_case = %{
@@ -60,7 +63,10 @@ defmodule EigenVectorParser do
 
   defp parse_optional_operand(tokens, _label), do: {nil, tokens}
 
-  defp parse_operand([_label_str, rows_str, cols_str | rest], _expected_label) do
+  defp parse_operand([label_str, rows_str, cols_str | rest], expected_label) do
+    if label_str != expected_label do
+      raise "malformed vectors.txt: expected operand label #{inspect(expected_label)}, got: #{inspect(label_str)}"
+    end
     rows = String.to_integer(rows_str)
     cols = String.to_integer(cols_str)
     count = rows * cols
@@ -139,6 +145,9 @@ defmodule EigenTest do
   end
 
   defp assert_matrix_in_delta(actual, expected, test_case) do
+    assert length(actual.data) == length(expected.data),
+           "case #{test_case.name}: data length #{length(actual.data)} != #{length(expected.data)}"
+
     assert actual.rows == expected.rows,
            "case #{test_case.name}: rows #{actual.rows} != #{expected.rows}"
 
@@ -202,9 +211,24 @@ defmodule EigenTest do
     assert_raise ArgumentError, fn -> Eigen.inverse(singular) end
   end
 
-  test "pivot exactly at 1e-12 is treated as singular" do
-    singular = Eigen.from_rows([[1.0e-12]])
-    assert Eigen.det(singular) == 0.0
-    assert_raise ArgumentError, fn -> Eigen.inverse(singular) end
+  test "pivot tolerance is scale-aware" do
+    tiny = Eigen.from_rows([[1.0e-12]])
+    assert_in_delta Eigen.det(tiny), 1.0e-12, 1.0e-18
+    assert_in_delta Eigen.inverse(tiny).data |> hd(), 1.0e12, 1.0e3
+
+    scaled_singular = Eigen.from_rows([[1.0e13, 2.0e13], [2.0e13, 4.0e13]])
+    assert Eigen.det(scaled_singular) == 0.0
+    assert_raise ArgumentError, fn -> Eigen.inverse(scaled_singular) end
+  end
+
+  test "from_rows/1 rejects nested list cells" do
+    assert_raise ArgumentError, fn -> Eigen.from_rows([[[1, 2], 3], [4, 5]]) end
+  end
+
+  test "malformed hand-built structs are rejected by operations" do
+    bad = %Eigen{rows: 2, cols: 2, data: [1.0, 2.0]}
+    good = Eigen.from_rows([[1, 2], [3, 4]])
+    assert_raise ArgumentError, fn -> Eigen.add(bad, good) end
+    assert_raise ArgumentError, fn -> Eigen.det(bad) end
   end
 end
