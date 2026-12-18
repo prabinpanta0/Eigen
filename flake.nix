@@ -275,6 +275,23 @@
           '';
         };
 
+        eigen-fortran = stdenv.mkDerivation {
+          pname = "eigen-fortran";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.gfortran ];
+          buildPhase = ''
+            runHook preBuild
+            gfortran -O2 -o eigen-fortran clients/fortran/eigen.f90 clients/fortran/main.f90
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 eigen-fortran $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
         # BQN ships as one concatenated script (eigen.bqn ++ main.bqn).
         eigen-bqn = stdenv.mkDerivation {
           pname = "eigen-bqn";
@@ -297,7 +314,7 @@
         packages = {
           inherit engine eigen-java eigen-go eigen-rust eigen-python
             eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
-            eigen-apl eigen-bqn;
+            eigen-apl eigen-bqn eigen-fortran;
           eigen = eigen-java;
           default = eigen-java;
         };
@@ -507,6 +524,22 @@
             '';
           };
 
+          fortran-vectors = stdenv.mkDerivation {
+            name = "eigen-fortran-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.gfortran ];
+            buildPhase = ''
+              runHook preBuild
+              gfortran -O2 -o vectors_test clients/fortran/eigen.f90 clients/fortran/tests/vectors_test.f90
+              ./vectors_test "$PWD/tests/vectors.txt"
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/fortran-vectors-ok
+            '';
+          };
+
           bqn-vectors = stdenv.mkDerivation {
             name = "eigen-bqn-vectors";
             src = self;
@@ -532,7 +565,7 @@
             cargo rustc
             go
             python3
-            lua5_4 racket erlang elixir julia gnuapl cbqn
+            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran
           ];
           shellHook = ''
             echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"

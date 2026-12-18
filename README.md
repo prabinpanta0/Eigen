@@ -33,14 +33,15 @@ Every implementation agrees on:
 | `clients/julia/` | Julia | Native `Matrix{Float64}` + LinearAlgebra semantics |
 | `clients/bqn/` | BQN | Array-language one-liners, just because (library+CLI concatenated into one script) |
 | `clients/apl/` | APL (GNU) | `×` for multiply, `⌹` for inverse, obviously |
+| `clients/fortran/` | Fortran | Modern free-form F2008, `ieee_arithmetic`, status codes like the C engine |
 
 ## Quick start (Nix, recommended)
 
 Everything — all toolchains — comes from the flake. No global installs needed:
 
 ```bash
-nix develop          # shell with C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN
-nix flake check      # all 12 language suites vs tests/vectors.txt, in the sandbox
+nix develop          # shell with C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN / Fortran
+nix flake check      # all 13 language suites vs tests/vectors.txt, in the sandbox
 nix build .#eigen-java   # or eigen-go, eigen-rust, eigen-python, engine
 nix run .#eigen-go -- mul "1,2;3,4" "5,6;7,8"
 ```
