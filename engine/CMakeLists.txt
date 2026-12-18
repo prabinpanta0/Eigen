@@ -12,9 +12,14 @@ endif()
 add_library(matcalc SHARED src/matcalc.cpp)
 target_include_directories(matcalc PUBLIC include)
 target_compile_options(matcalc PRIVATE -Wall -Wextra)
+# Export the C API symbols (dllexport on Windows/MSVC, see matcalc.h).
+target_compile_definitions(matcalc PRIVATE EIGEN_BUILDING_ENGINE)
 
 include(GNUInstallDirs)
-install(TARGETS matcalc LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(TARGETS matcalc
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES include/matcalc.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 include(CTest)

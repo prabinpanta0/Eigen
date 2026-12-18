@@ -71,7 +71,10 @@ bool close_enough(const matrix& got, const matrix& want, double tol) {
         return false;
     }
     for (std::size_t i = 0; i < got.data.size(); ++i) {
-        if (std::abs(got.data[i] - want.data[i]) > tol) {
+        // !(abs <= tol) form: NaN comparisons are false, so a NaN
+        // result must fail rather than slip through (abs > tol is
+        // false for NaN).
+        if (!(std::abs(got.data[i] - want.data[i]) <= tol)) {
             return false;
         }
     }
@@ -140,7 +143,9 @@ int main(int argc, char** argv) {
             } else if (op == "sub") {
                 st = binary(eigen_sub, a.rows, a.cols);
             } else if (op == "mul") {
-                st = binary(eigen_mul, a.rows, (a.cols == b.rows ? b.cols : 0));
+                // Always allocate a.rows*b.cols so a dimension mismatch
+                // exercises EIGEN_ERR_DIM, not the null-buffer BADARG path.
+                st = binary(eigen_mul, a.rows, b.cols);
             } else if (op == "scale") {
                 out = matrix{a.rows, a.cols,
                              std::vector<double>(a.rows * a.cols, 0.0)};
