@@ -1,0 +1,558 @@
+{
+  description = "Eigen — a multi-language terminal matrix calculator (C++ engine, Java FFM app, Go/Rust/Python clients)";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  };
+
+  outputs = { self, nixpkgs }:
+    let
+      # NOTE: x86_64-darwin omitted — current nixpkgs no longer supports it,
+      # and evaluating it breaks flake resolution for every other system.
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      # Per-system everything; assembled into the canonical
+      # packages.<system>.<name> output schema at the bottom of this file.
+      mk_all = system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        inherit (pkgs) stdenv;
+
+        # C++23 shared engine (libmatcalc) — the FFM target of the Java app.
+        # Built manually (not via the cmake hook) because the CMake project
+        # lives in engine/, not at the flake root.
+        engine = stdenv.mkDerivation {
+          pname = "eigen-engine";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = with pkgs; [ cmake ninja ];
+          dontAutoPatchelf = true;
+          dontUseCmakeConfigure = true;
+          buildPhase = ''
+            runHook preBuild
+            cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build build
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            cmake --install build --prefix $out
+            runHook postInstall
+          '';
+        };
+
+        # Java 25 app: FFM bindings + CLI over the C++ engine.
+        eigen-java = stdenv.mkDerivation {
+          pname = "eigen-java";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.jdk25 ];
+          buildPhase = ''
+            runHook preBuild
+            mkdir -p classes
+            javac -d classes $(find app/src/main/java -name '*.java')
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/java $out/bin
+            jar --create --file $out/share/java/eigen.jar \
+                --main-class matcalc.Main -C classes .
+            cat > $out/bin/eigen <<'EOF'
+            #!@SHELL@
+            if [ -z "''${EIGEN_LIB:-}" ]; then
+              EIGEN_LIB="@ENGINE_LIB@"
+              export EIGEN_LIB
+            fi
+            exec @JAVA@ --enable-native-access=ALL-UNNAMED -jar @JAR@ "$@"
+            EOF
+            sed -i \
+              -e "s|@SHELL@|${stdenv.shell}|g" \
+              -e "s|@ENGINE_LIB@|${engine}/lib/libmatcalc.so|g" \
+              -e "s|@JAVA@|${pkgs.jdk25}/bin/java|g" \
+              -e "s|@JAR@|$out/share/java/eigen.jar|g" \
+              $out/bin/eigen
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        # Go client (stdlib only, builds offline).
+        eigen-go = stdenv.mkDerivation {
+          pname = "eigen-go";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.go ];
+          dontAutoPatchelf = true;
+          buildPhase = ''
+            runHook preBuild
+            export GOPATH=$TMPDIR/gopath GOCACHE=$TMPDIR/gocache GOPROXY=off GOFLAGS=-mod=mod
+            cd clients/go
+            go build -trimpath -o eigen ./cmd/eigen
+            cp eigen $TMPDIR/eigen-go-bin
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 $TMPDIR/eigen-go-bin $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        # Rust client (zero dependencies, builds offline).
+        eigen-rust = stdenv.mkDerivation {
+          pname = "eigen-rust";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = with pkgs; [ cargo rustc ];
+          dontAutoPatchelf = true;
+          buildPhase = ''
+            runHook preBuild
+            export CARGO_HOME=$TMPDIR/cargo-home
+            cd clients/rust
+            cargo build --release --offline
+            cp target/release/eigen $TMPDIR/eigen-rust-bin
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 $TMPDIR/eigen-rust-bin $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        # Python client: library + expression REPL (python3 -m eigen).
+        eigen-python = stdenv.mkDerivation {
+          pname = "eigen-python";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.python3 ];
+          installPhase = ''
+            runHook preInstall
+            site=$out/${pkgs.python3.sitePackages}
+            mkdir -p $site $out/bin
+            cp -r clients/python/eigen $site/
+            cat > $out/bin/eigen <<'EOF'
+            #!@SHELL@
+            if [ -n "''${PYTHONPATH:-}" ]; then
+              PYTHONPATH="@SITE@:$PYTHONPATH"
+            else
+              PYTHONPATH="@SITE@"
+            fi
+            export PYTHONPATH
+            exec @PY@ -m eigen "$@"
+            EOF
+            sed -i \
+              -e "s|@SHELL@|${stdenv.shell}|g" \
+              -e "s|@SITE@|$out/${pkgs.python3.sitePackages}|g" \
+              -e "s|@PY@|${pkgs.python3}/bin/python3|g" \
+              $out/bin/eigen
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        # --- Niche language clients (just for fun, same vectors) ---
+
+        eigen-lua = stdenv.mkDerivation {
+          pname = "eigen-lua";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.lua5_4 ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/lua $out/bin
+            cp clients/lua/eigen.lua clients/lua/main.lua $out/share/lua/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.lua5_4}/bin/lua $out/share/lua/main.lua "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        eigen-racket = stdenv.mkDerivation {
+          pname = "eigen-racket";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.racket ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/racket $out/bin
+            cp clients/racket/eigen.rkt clients/racket/main.rkt $out/share/racket/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.racket}/bin/racket $out/share/racket/main.rkt "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        eigen-erlang = stdenv.mkDerivation {
+          pname = "eigen-erlang";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.erlang ];
+          buildPhase = ''
+            runHook preBuild
+            cd clients/erlang
+            mkdir -p ebin
+            erlc -o ebin src/eigen.erl src/eigen_cli.erl src/vectors_test.erl
+            cp -r ebin $TMPDIR/eigen-erlang-ebin
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/lib/erlang $out/bin
+            cp -r $TMPDIR/eigen-erlang-ebin $out/lib/erlang/ebin
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.erlang}/bin/erl -noshell -pa $out/lib/erlang/ebin -s eigen_cli main -- "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        eigen-elixir = stdenv.mkDerivation {
+          pname = "eigen-elixir";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.elixir ];
+          buildPhase = ''
+            runHook preBuild
+            export HOME=$TMPDIR MIX_HOME=$TMPDIR/mix HEX_OFFLINE=1
+            cd clients/elixir
+            MIX_ENV=prod mix compile
+            cp -r _build/prod/lib/eigen/ebin $TMPDIR/eigen-elixir-ebin
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/lib/elixir $out/bin
+            cp -r $TMPDIR/eigen-elixir-ebin $out/lib/elixir/ebin
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.elixir}/bin/elixir -pa $out/lib/elixir/ebin -e 'EigenCli.main(System.argv())' -- "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        eigen-julia = stdenv.mkDerivation {
+          pname = "eigen-julia";
+          version = "0.1.0";
+          src = self;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/julia $out/bin
+            cp clients/julia/eigen.jl clients/julia/main.jl $out/share/julia/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.julia}/bin/julia --startup-file=no $out/share/julia/main.jl "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        eigen-apl = stdenv.mkDerivation {
+          pname = "eigen-apl";
+          version = "0.1.0";
+          src = self;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/apl $out/bin
+            cp clients/apl/eigen.apl clients/apl/main.apl $out/share/apl/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.gnuapl}/bin/apl -s -f $out/share/apl/eigen.apl -f $out/share/apl/main.apl -- "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
+        # BQN ships as one concatenated script (eigen.bqn ++ main.bqn).
+        eigen-bqn = stdenv.mkDerivation {
+          pname = "eigen-bqn";
+          version = "0.1.0";
+          src = self;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/bqn $out/bin
+            cat clients/bqn/eigen.bqn clients/bqn/main.bqn > $out/share/bqn/main.bqn
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.cbqn}/bin/bqn $out/share/bqn/main.bqn "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+      in
+      {
+        packages = {
+          inherit engine eigen-java eigen-go eigen-rust eigen-python
+            eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
+            eigen-apl eigen-bqn;
+          eigen = eigen-java;
+          default = eigen-java;
+        };
+
+        # One check per language, all driven by the shared tests/vectors.txt.
+        checks = {
+          cpp-vectors = stdenv.mkDerivation {
+            name = "eigen-cpp-vectors";
+            src = self;
+            nativeBuildInputs = with pkgs; [ cmake ninja ];
+            dontAutoPatchelf = true;
+            dontUseCmakeConfigure = true;
+            buildPhase = ''
+              runHook preBuild
+              cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+              cmake --build build
+              runHook postBuild
+            '';
+            checkPhase = ''
+              runHook preCheck
+              ctest --test-dir build --output-on-failure
+              runHook postCheck
+            '';
+            doCheck = true;
+            installPhase = ''
+              mkdir -p $out
+              touch $out/cpp-vectors-ok
+            '';
+          };
+
+          java-vectors = stdenv.mkDerivation {
+            name = "eigen-java-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.jdk25 ];
+            buildPhase = ''
+              runHook preBuild
+              mkdir -p classes
+              # Plain javac harness: no JUnit download needed in the sandbox.
+              javac -d classes \
+                $(find app/src/main/java -name '*.java') \
+                app/src/test/java/matcalc/VectorsCheck.java
+              runHook postBuild
+            '';
+            checkPhase = ''
+              runHook preCheck
+              export EIGEN_LIB="${engine}/lib/libmatcalc.so"
+              java --enable-native-access=ALL-UNNAMED -cp classes \
+                matcalc.VectorsCheck tests/vectors.txt
+              runHook postCheck
+            '';
+            doCheck = true;
+            installPhase = ''
+              mkdir -p $out
+              touch $out/java-vectors-ok
+            '';
+          };
+
+          go-vectors = stdenv.mkDerivation {
+            name = "eigen-go-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.go ];
+            buildPhase = ''
+              runHook preBuild
+              export GOPATH=$TMPDIR/gopath GOCACHE=$TMPDIR/gocache GOPROXY=off GOFLAGS=-mod=mod
+              cd clients/go
+              go test ./...
+              go build -o eigen ./cmd/eigen
+              ./eigen det "1,2;3,4"
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/go-vectors-ok
+            '';
+          };
+
+          rust-vectors = stdenv.mkDerivation {
+            name = "eigen-rust-vectors";
+            src = self;
+            nativeBuildInputs = with pkgs; [ cargo rustc ];
+            buildPhase = ''
+              runHook preBuild
+              export CARGO_HOME=$TMPDIR/cargo-home
+              cd clients/rust
+              cargo test --offline
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/rust-vectors-ok
+            '';
+          };
+
+          python-vectors = stdenv.mkDerivation {
+            name = "eigen-python-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.python3 ];
+            buildPhase = ''
+              runHook preBuild
+              export PYTHONPATH=$PWD/clients/python
+              python3 -m unittest discover -s clients/python/tests -v
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/python-vectors-ok
+            '';
+          };
+
+          lua-vectors = stdenv.mkDerivation {
+            name = "eigen-lua-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.lua5_4 ];
+            buildPhase = ''
+              runHook preBuild
+              cd clients/lua
+              lua tests/vectors_test.lua
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/lua-vectors-ok
+            '';
+          };
+
+          racket-vectors = stdenv.mkDerivation {
+            name = "eigen-racket-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.racket ];
+            buildPhase = ''
+              runHook preBuild
+              export HOME=$TMPDIR
+              raco test clients/racket/tests
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/racket-vectors-ok
+            '';
+          };
+
+          erlang-vectors = stdenv.mkDerivation {
+            name = "eigen-erlang-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.erlang ];
+            buildPhase = ''
+              runHook preBuild
+              cd clients/erlang
+              mkdir -p ebin
+              erlc -o ebin src/eigen.erl src/eigen_cli.erl src/vectors_test.erl
+              erl -noshell -pa ebin -s vectors_test main -- ../../tests/vectors.txt
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/erlang-vectors-ok
+            '';
+          };
+
+          elixir-vectors = stdenv.mkDerivation {
+            name = "eigen-elixir-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.elixir ];
+            buildPhase = ''
+              runHook preBuild
+              export HOME=$TMPDIR MIX_HOME=$TMPDIR/mix HEX_OFFLINE=1
+              cd clients/elixir
+              mix test
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/elixir-vectors-ok
+            '';
+          };
+
+          julia-vectors = stdenv.mkDerivation {
+            name = "eigen-julia-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.julia ];
+            buildPhase = ''
+              runHook preBuild
+              export HOME=$TMPDIR JULIA_DEPOT_PATH=$TMPDIR/julia-depot
+              julia --startup-file=no clients/julia/tests/vectors_test.jl
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/julia-vectors-ok
+            '';
+          };
+
+          apl-vectors = stdenv.mkDerivation {
+            name = "eigen-apl-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.gnuapl ];
+            buildPhase = ''
+              runHook preBuild
+              apl -s -f clients/apl/eigen.apl \
+                  -f clients/apl/tests/vectors_test.apl -- \
+                  "$PWD/tests/vectors.txt" "$PWD/clients/apl/eigen.apl"
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/apl-vectors-ok
+            '';
+          };
+
+          bqn-vectors = stdenv.mkDerivation {
+            name = "eigen-bqn-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.cbqn ];
+            buildPhase = ''
+              runHook preBuild
+              cat clients/bqn/eigen.bqn clients/bqn/main.bqn > $TMPDIR/eigen-main.bqn
+              cat clients/bqn/eigen.bqn clients/bqn/tests/vectors_test.bqn > $TMPDIR/eigen-bqn-test.bqn
+              bqn $TMPDIR/eigen-bqn-test.bqn $TMPDIR/eigen-main.bqn "$PWD/tests/vectors.txt"
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/bqn-vectors-ok
+            '';
+          };
+        };
+
+        devShells.default = pkgs.mkShell {
+          packages = with pkgs; [
+            cmake ninja clang-tools pkg-config jq
+            jdk25 maven
+            cargo rustc
+            go
+            python3
+            lua5_4 racket erlang elixir julia gnuapl cbqn
+          ];
+          shellHook = ''
+            echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"
+            echo "  nix build .#eigen-go | .#eigen-rust | .#eigen-python | .#engine"
+            echo "  nix flake check   # all language test suites vs tests/vectors.txt"
+            echo "  ./build.sh --test # same, without Nix"
+          '';
+        };
+
+        apps.default = {
+          type = "app";
+          program = "${eigen-java}/bin/eigen";
+        };
+        };
+      all = nixpkgs.lib.genAttrs systems mk_all;
+    in
+    {
+      packages = nixpkgs.lib.mapAttrs (_: v: v.packages) all;
+      checks = nixpkgs.lib.mapAttrs (_: v: v.checks) all;
+      devShells = nixpkgs.lib.mapAttrs (_: v: v.devShells) all;
+      apps = nixpkgs.lib.mapAttrs (_: v: v.apps) all;
+    };
+}
