@@ -26,7 +26,21 @@
          matrix-rows matrix-cols
          sanitize)
 
-(define pivot-tol 1e-12)
+;; Scale-aware pivot threshold: a pivot is singular when
+;; |pivot| <= pivot-eps, where pivot-eps is
+;; pivot-relative-tol * max-abs-entry over the original input
+;; matrix (0 for an all-zero matrix, so a zero pivot there is
+;; still singular via 0 <= 0). [[1e-12]] thus has eps 1e-24 and
+;; is not singular merely for being small in absolute terms,
+;; while a large scaled singular matrix is still detected.
+(define pivot-relative-tol 1e-12)
+
+;; pivot-eps : normalized-matrix -> number
+(define (pivot-eps m)
+  (* pivot-relative-tol
+     (for/fold ([mx 0]) ([row (in-vector m)])
+       (for/fold ([mx mx]) ([x (in-vector row)])
+         (max mx (abs x))))))
 
 ;; Racket base has no finite? predicate (and real? accepts +nan.0
 ;; and ±inf.0), so define it via racket/math's nan?/infinite?.
@@ -137,7 +151,8 @@
       (vector-ref (vector-ref m i) j))))
 
 ;; Row index (among rows >= k) with the largest |entry| in column k;
-;; also returns that pivot value and whether it is singular (<= tol).
+;; also returns that pivot value. Callers treat the pivot as
+;; singular when |pivot| <= (pivot-eps original-input).
 (define (find-pivot! aug k n who)
   (define best-row k)
   (define best-abs (abs (vector-ref (vector-ref aug k) k)))
@@ -162,11 +177,12 @@
 
 (define (det a)
   (define-values (m n) (check-square a 'det 'det))
+  (define eps (pivot-eps m))
   (define aug (mutable-copy m))
   (define sign 1)
   (for ([k (in-range n)])
     (define-values (piv-row piv-val) (find-pivot! aug k n 'det))
-    (when (<= (abs piv-val) pivot-tol)
+    (when (<= (abs piv-val) eps)
       (set! sign 0)) ; singular: determinant is 0
     (unless (zero? sign)
       (when (not (= piv-row k))
@@ -189,6 +205,7 @@
 
 (define (inverse a)
   (define-values (m n) (check-square a 'inverse 'inverse))
+  (define eps (pivot-eps m))
   ;; Augmented [A | I], width 2n.
   (define aug
     (for/vector ([i (in-range n)])
@@ -199,7 +216,7 @@
           [else 0]))))
   (for ([k (in-range n)])
     (define-values (piv-row piv-val) (find-pivot! aug k n 'inverse))
-    (when (<= (abs piv-val) pivot-tol)
+    (when (<= (abs piv-val) eps)
       (fail 'inverse "matrix is singular (pivot ~a at column ~a)" piv-val k))
     (swap-rows! aug piv-row k)
     ;; Normalize pivot row.

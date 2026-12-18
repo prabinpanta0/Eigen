@@ -193,16 +193,25 @@
            (lambda () (scale +inf.0 (parse-literal "1,2;3,4")))
            "scale by +inf rejected")
 
-;; --- Pivot boundary: |pivot| <= 1e-12 is singular. ------------------
+;; --- Pivot policy is scale-aware: eps = 1e-12 * max|entry|. -------
+;; [[1e-12]] is well-scaled relative to itself (eps = 1e-24), so it
+;; is NOT singular merely for being small in absolute terms.
 
-(check-equal? (det (vector (vector 1e-12))) 0
-              "det of [[1e-12]] at pivot boundary is 0")
-(check-equal? (det (parse-literal "1e-12")) 0
-              "det of parsed [[1e-12]] at pivot boundary is 0")
-(check-exn exn:fail? (lambda () (inverse (vector (vector 1e-12))))
-           "inverse of [[1e-12]] at pivot boundary is singular")
-(check-exn exn:fail? (lambda () (inverse (parse-literal "1e-12")))
-           "inverse of parsed [[1e-12]] at pivot boundary is singular")
+(check-within (det (vector (vector 1e-12))) 1e-12 1e-24
+              "det of [[1e-12]] is 1e-12 (scale-aware)")
+(check-within (det (parse-literal "1e-12")) 1e-12 1e-24
+              "det of parsed [[1e-12]] is 1e-12 (scale-aware)")
+(check-within (vector-ref (vector-ref (inverse (vector (vector 1e-12))) 0) 0)
+              1e12 (/ 1e12 1e9)
+              "inverse of [[1e-12]] is [[1e12]] (scale-aware)")
+(check-within (vector-ref (vector-ref (inverse (parse-literal "1e-12")) 0) 0)
+              1e12 (/ 1e12 1e9)
+              "inverse of parsed [[1e-12]] is [[1e12]] (scale-aware)")
+(check-equal? (det (parse-literal "10000000000000,20000000000000;20000000000000,40000000000000")) 0
+              "det of scaled singular matrix is 0")
+(check-exn exn:fail?
+           (lambda () (inverse (parse-literal "10000000000000,20000000000000;20000000000000,40000000000000")))
+           "inverse of scaled singular matrix is singular")
 
 ;; --- Exact-rationals that underflow to 0.0 when made inexact. -------
 
