@@ -98,3 +98,22 @@ Makefile
 *.swo
 *~
 .cache/
+
+# ---------------------------------------------------
+# Nix
+# ---------------------------------------------------
+result
+result-*
+.direnv/
+
+# ---------------------------------------------------
+# Polyglot clients
+# ---------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+clients/elixir/_build/
+clients/elixir/doc/
+clients/go/eigen
+clients/rust/target/

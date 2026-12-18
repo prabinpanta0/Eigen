@@ -1,31 +1,48 @@
 # Contributing to Eigen
 
+Eigen is a solo project (the original team moved on) and a polyglot gathering:
+one matrix calculator reimplemented across many languages, all tested against
+the shared vectors in `tests/vectors.txt`. Contributions are welcome.
+
 ## Rules
 
-1. **Strict Ownership**: Do not edit another person's folder (`engine/`, `app/`, `docs/`, or `tests/`) without a reviewed Pull Request.
-2. **No Exceptions Cross the Boundary**: C++ must catch _all_ exceptions and return a status code. A C++ crash takes down the entire JVM.
-3. **Naming Convention**: Use `snake_case` everywhere across the codebase (C++, Java, Bash, and filenames), except for Git branch descriptions which must use `kebab-case`.
+1. **No Exceptions Cross the Boundary**: the C++ engine must catch _all_
+   exceptions and return a status code. A C++ crash takes down the entire JVM.
+2. **One Contract**: every implementation exposes
+   `add / sub / mul / scale / transpose / det / inverse`, rejects dimension
+   mismatches, non-square det/inverse, and singular inverses, and passes the
+   cases in `tests/vectors.txt`. Singularity is scale-aware everywhere: a
+   pivot at or below `1e-12 * max|entry|` of the input counts as zero (so
+   `[1e-13]` inverts, scaled-up singular matrices do not). If you change
+   semantics, change the vectors first and update every affected language
+   in the same PR.
+3. **Naming**: idiomatic per language (Java classes `PascalCase`, Rust/Go/Python
+   functions `snake_case`, ...); filenames `snake_case` where the language
+   allows it. Git branches use `<type>/<kebab-description>`.
 
 ## Git Workflow
 
-1. **Start Fresh**: Always begin your session with `git checkout main && git pull`.
-2. **Branch Naming**: Use the format `<type>/<short-description>` with `kebab-case` descriptions.
-   - Prefixes: `feat/`, `fix/`, `refactor/`, `test/`, `docs/`, `build/`, `chore/`
-   - Examples: `fix/jni-memory-leak`, `test/matrix-edge-cases`, `build/cmake-maven-pipeline`
-3. **Commits**: Commit small and often with descriptive messages (e.g., `Lexer: add support for matrix literals`).
-4. **Pull Requests**:
-   - Every PR requires at least **one review** from a teammate outside the modified folder (e.g., Java dev reviews C++ PRs).
-   - All tests must pass before merging.
-   - Branch protection is enabled on `main`.
+1. **Branch per feature**: `feat/`, `fix/`, `test/`, `build/`, `docs/`, `chore/`
+   prefixes, e.g. `feat/rust-client`, `fix/det-pivot-tolerance`.
+2. **Small PRs**: one language/feature per PR, stacked on the previous one when
+   they depend on each other (e.g. Nix check wiring lands after the client).
+   Small, working PRs merge fast; big-bang rewrites don't.
+3. **Commits**: small and descriptive (`Rust: add CLI subcommands`,
+   `Engine: return EIGEN_ERR_SINGULAR from inverse`).
 
 ## Testing Requirements
 
-Before any PR is merged, the author must verify:
+Before a PR merges, verify (in `nix develop`, or with local toolchains):
 
-- [ ] C++ tests pass with no AddressSanitizer reports (`ctest --test-dir engine/build --output-on-failure`).
-- [ ] Java tests pass (`mvn test` in the `app/` directory).
-- [ ] The application builds and runs successfully on all systems.
+- [ ] `nix flake check` passes (all languages vs `tests/vectors.txt`), or
+      `./build.sh --test` for the toolchains you have.
+- [ ] New code ships with tests; a new language client wires its test runner
+      to `tests/vectors.txt` and reports the count (currently 24 cases).
+- [ ] The touched clients still build and run their CLIs.
 
-## Questions?
+## Adding a language
 
-If you are unsure about a design decision, ask in the team chat _before_ writing the code.
+1. Create `clients/<lang>/` with a library, a CLI using the `"1,2;3,4"` literal
+   format, and a test runner for `tests/vectors.txt`.
+2. Add a `nix flake check` entry (and a package if it builds a binary).
+3. Add a row to the README table. Weird languages especially welcome.
