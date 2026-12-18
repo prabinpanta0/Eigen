@@ -42,7 +42,7 @@ run_all(_Path, Content) ->
             Passed = length([ok || ok <- Results]),
             Total = length(Cases),
             io:format("~B/~B cases passed~n", [Passed, Total]),
-            case Passed =:= Total of
+            case Total > 0 andalso Passed =:= Total of
                 true -> halt_flush(0);
                 false -> halt_flush(1)
             end;
@@ -209,6 +209,9 @@ execute(Case) ->
     case Status of
         "error" ->
             case Result of
+                {error, {unknown_op, Op}} ->
+                    {fail, lists:flatten(io_lib:format(
+                               "unknown op ~p in error vector", [Op]))};
                 {error, _Reason} -> {pass, ""};
                 {ok, Value} ->
                     {fail, lists:flatten(io_lib:format(
@@ -248,8 +251,8 @@ compute("inverse", A, _B, _Scalar) -> eigen:inverse(A);
 compute(Op, _A, _B, _Scalar) -> {error, {unknown_op, Op}}.
 
 check_close(_Name, Got, Expect, Tol) ->
-    case {shape_of(Got), shape_of(Expect)} of
-        {{R, C}, {R, C}} ->
+    case {shape_of(Got), shape_of(Expect), rows_uniform(Got), rows_uniform(Expect)} of
+        {{R, C}, {R, C}, true, true} ->
             case max_diff(Got, Expect) of
                 Diff when Diff =< Tol ->
                     {pass, ""};
@@ -259,7 +262,7 @@ check_close(_Name, Got, Expect, Tol) ->
                                [Diff, Tol, safe_format(Got),
                                 safe_format(Expect)]))}
             end;
-        {GS, ES} ->
+        {GS, ES, _, _} ->
             {fail, lists:flatten(io_lib:format(
                        "shape mismatch: got ~p expect ~p", [GS, ES]))}
     end.
@@ -272,6 +275,15 @@ safe_format(Matrix) ->
 
 shape_of(Matrix) ->
     {length(Matrix), length(hd(Matrix))}.
+
+%% True iff every row has the same length as the first row, so a
+%% ragged result cannot slip through the first-row shape check.
+rows_uniform([]) ->
+    true;
+rows_uniform([Row | Rest]) ->
+    Width = length(Row),
+    lists:all(fun(R) -> length(R) =:= Width end, Rest) andalso
+        lists:all(fun(R) -> lists:all(fun erlang:is_number/1, R) end, [Row | Rest]).
 
 max_diff(Got, Expect) ->
     Diffs = [abs(G - E) || {RowG, RowE} <- lists:zip(Got, Expect),
@@ -290,13 +302,13 @@ parse_number(Token) ->
         {Value, []} ->
             {ok, Value};
         {error, _} ->
-            case string:to_integer(Token) of
-                {Int, []} -> {ok, float(Int)};
-                {error, _} -> {error, {bad_number, Token}};
-                {Int, Rest} ->
-                    case string:trim(Rest) of
-                        [] -> {ok, float(Int)};
-                        _ -> {error, {bad_number, Token}}
+            case normalize_exponent(Token) of
+                Token ->
+                    parse_integer_number(Token);
+                Normalized ->
+                    case string:to_float(Normalized) of
+                        {Value2, []} -> {ok, Value2};
+                        _ -> parse_integer_number(Token)
                     end
             end;
         {Value, Rest} ->
@@ -305,6 +317,40 @@ parse_number(Token) ->
                 _ -> {error, {bad_number, Token}}
             end
     end.
+
+parse_integer_number(Token) ->
+    case string:to_integer(Token) of
+        {Int, []} ->
+            try {ok, float(Int)}
+            catch error:badarg -> {error, {bad_number, Token}}
+            end;
+        {error, _} -> {error, {bad_number, Token}};
+        {Int, Rest} ->
+            case string:trim(Rest) of
+                [] ->
+                    try {ok, float(Int)}
+                    catch error:badarg -> {error, {bad_number, Token}}
+                    end;
+                _ -> {error, {bad_number, Token}}
+            end
+    end.
+
+%% Insert ".0" before e/E when there is an exponent but no decimal
+%% point, so string:to_float/1 accepts forms like "1e3".
+normalize_exponent(Token) ->
+    case {string:find(Token, "."), string:find(Token, "e"), string:find(Token, "E")} of
+        {nomatch, Suffix, _} when Suffix =/= nomatch ->
+            insert_decimal(Token, Suffix);
+        {nomatch, nomatch, Suffix} when Suffix =/= nomatch ->
+            insert_decimal(Token, Suffix);
+        _ ->
+            Token
+    end.
+
+insert_decimal(Token, Suffix) ->
+    PrefixLen = length(Token) - length(Suffix),
+    {Prefix, _} = lists:split(PrefixLen, Token),
+    Prefix ++ ".0" ++ Suffix.
 
 parse_int(Token) ->
     case string:to_integer(Token) of

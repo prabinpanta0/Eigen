@@ -6,7 +6,7 @@
 %% Every operation returns {ok, Result} | {error, Reason} where Reason is
 %% one of: dimension_mismatch | non_square | singular | ragged_literal |
 %% ragged_matrix | empty_literal | empty_matrix | parse_float |
-%% invalid_matrix | invalid_scalar.
+%% invalid_matrix | invalid_scalar | out_of_range | overflow.
 %% det/1 returns {ok, Float} | {error, non_square}, with 0.0 for singular.
 
 -module(eigen).
@@ -14,23 +14,36 @@
          parse_literal/1, format/1, format_number/1, format_error/1,
          validate/1]).
 
--define(PIVOT_TOL, 1.0e-12).
+%% Pivot tolerance is scale-aware: eps = 1.0e-12 * max|entry| of the
+%% input matrix (0 when all entries are zero), see pivot_eps/1 below.
 
 -type matrix() :: [[float()]].
+-type matrix_in() :: [[number()]].
 -type op_result() :: {ok, matrix()} | {error, atom()}.
--export_type([matrix/0]).
+-export_type([matrix/0, matrix_in/0]).
 
 %% ---------------------------------------------------------------------------
 %% Validation
 %% ---------------------------------------------------------------------------
 
--spec validate(matrix()) -> {ok, matrix()} | {error, atom()}.
+-spec validate(matrix_in()) -> {ok, matrix()} | {error, atom()}.
 validate([]) ->
     {error, empty_matrix};
 validate(Matrix) when is_list(Matrix) ->
-    validate_rows(Matrix, undefined);
+    case is_proper_list(Matrix) of
+        true -> validate_rows(Matrix, undefined);
+        false -> {error, invalid_matrix}
+    end;
 validate(_) ->
     {error, invalid_matrix}.
+
+%% True only for a list terminated by []; an improper tail is false.
+is_proper_list([]) ->
+    true;
+is_proper_list([_ | Rest]) ->
+    is_proper_list(Rest);
+is_proper_list(_) ->
+    false.
 
 validate_rows([], {_, Acc}) ->
     {ok, lists:reverse(Acc)};
@@ -56,6 +69,8 @@ validate_rows([Row | Rest], Cols) when is_list(Row) ->
             end
     end;
 validate_rows([_ | _], _Cols) ->
+    {error, invalid_matrix};
+validate_rows(_ImproperTail, _Cols) ->
     {error, invalid_matrix}.
 
 to_floats(Row) ->
@@ -64,11 +79,26 @@ to_floats(Row) ->
 to_floats([], Acc) ->
     {ok, lists:reverse(Acc)};
 to_floats([V | Rest], Acc) when is_integer(V) ->
-    to_floats(Rest, [float(V) | Acc]);
+    try float(V) of
+        F -> to_floats(Rest, [F | Acc])
+    catch
+        error:badarg -> {error, out_of_range}
+    end;
 to_floats([V | Rest], Acc) when is_float(V) ->
     to_floats(Rest, [V | Acc]);
 to_floats([_ | _], _Acc) ->
+    {error, invalid_matrix};
+to_floats(_ImproperTail, _Acc) ->
     {error, invalid_matrix}.
+
+%% float/1 raises badarg for integers outside the float range.
+safe_float(Value) when is_integer(Value) ->
+    try {ok, float(Value)}
+    catch
+        error:badarg -> {error, out_of_range}
+    end;
+safe_float(Value) when is_float(Value) ->
+    {ok, Value}.
 
 shape(Matrix) ->
     {length(Matrix), length(hd(Matrix))}.
@@ -77,14 +107,22 @@ shape(Matrix) ->
 %% Operations
 %% ---------------------------------------------------------------------------
 
--spec add(matrix(), matrix()) -> op_result().
+-spec add(matrix_in(), matrix_in()) -> op_result().
 add(A, B) ->
-    binary_op(A, B, fun(X, Y) -> X + Y end).
+    try binary_op(A, B, fun(X, Y) -> X + Y end)
+    catch
+        error:badarith -> {error, overflow}
+    end.
 
--spec sub(matrix(), matrix()) -> op_result().
+-spec sub(matrix_in(), matrix_in()) -> op_result().
 sub(A, B) ->
-    binary_op(A, B, fun(X, Y) -> X - Y end).
+    try binary_op(A, B, fun(X, Y) -> X - Y end)
+    catch
+        error:badarith -> {error, overflow}
+    end.
 
+-spec binary_op(matrix_in(), matrix_in(),
+                fun((float(), float()) -> float())) -> op_result().
 binary_op(A, B, Fun) ->
     case {validate(A), validate(B)} of
         {{ok, MA}, {ok, MB}} ->
@@ -105,8 +143,14 @@ binary_op(A, B, Fun) ->
             {error, Reason}
     end.
 
--spec mul(matrix(), matrix()) -> op_result().
+-spec mul(matrix_in(), matrix_in()) -> op_result().
 mul(A, B) ->
+    try mul_go(A, B)
+    catch
+        error:badarith -> {error, overflow}
+    end.
+
+mul_go(A, B) ->
     case {validate(A), validate(B)} of
         {{ok, MA}, {ok, MB}} ->
             {_Ra, Ca} = shape(MA),
@@ -130,14 +174,27 @@ dot(RowA, RowB) ->
 
 %% scale(Matrix, Scalar) is the primary order; scale(Scalar, Matrix)
 %% is accepted too, mirroring other clients' tolerance of either order.
--spec scale(matrix() | number(), number() | matrix()) -> op_result().
+-spec scale(matrix_in(), number()) -> op_result();
+           (number(), matrix_in()) -> op_result().
 scale(Matrix, Scalar) when is_number(Scalar) ->
-    do_scale(Matrix, float(Scalar));
+    scale_with(Matrix, Scalar);
 scale(Scalar, Matrix) when is_number(Scalar), is_list(Matrix) ->
-    do_scale(Matrix, float(Scalar));
+    scale_with(Matrix, Scalar);
 scale(_, _) ->
     {error, invalid_scalar}.
 
+scale_with(Matrix, Scalar) ->
+    case safe_float(Scalar) of
+        {ok, Factor} ->
+            try do_scale(Matrix, Factor)
+            catch
+                error:badarith -> {error, overflow}
+            end;
+        {error, _} = Err ->
+            Err
+    end.
+
+-spec do_scale(matrix_in(), float()) -> op_result().
 do_scale(Matrix, Factor) ->
     case validate(Matrix) of
         {ok, M} ->
@@ -146,7 +203,7 @@ do_scale(Matrix, Factor) ->
             Err
     end.
 
--spec transpose(matrix()) -> op_result().
+-spec transpose(matrix_in()) -> op_result().
 transpose(Matrix) ->
     case validate(Matrix) of
         {ok, M} -> {ok, transpose_norm(M)};
@@ -168,27 +225,44 @@ transpose_cols(M) ->
 
 %% ---------------------------------------------------------------------------
 %% Determinant: Gaussian elimination with partial pivoting.
-%% A pivot of magnitude <= 1e-12 is treated as zero (det = 0.0).
+%% Pivot tolerance is scale-aware: eps = 1.0e-12 * max|entry| of the
+%% input (0 if all-zero); a pivot with magnitude <= eps is treated
+%% as zero (det = 0.0).
 %% ---------------------------------------------------------------------------
 
--spec det(matrix()) -> {ok, float()} | {error, atom()}.
+-spec det(matrix_in()) -> {ok, float()} | {error, atom()}.
 det(Matrix) ->
+    try det_go_entry(Matrix)
+    catch
+        error:badarith -> {error, overflow}
+    end.
+
+det_go_entry(Matrix) ->
     case validate(Matrix) of
         {ok, M} ->
             {R, C} = shape(M),
             if
-                R =:= C -> det_go(M, 0, R, 1.0);
+                R =:= C -> det_go(M, 0, R, 1.0, pivot_eps(M));
                 true -> {error, non_square}
             end;
         {error, _} = Err ->
             Err
     end.
 
-det_go(_M, Col, N, Acc) when Col >= N ->
+%% eps = 1.0e-12 * max|entry| of M (0.0 if all entries are zero).
+pivot_eps(M) ->
+    MaxAbs = lists:foldl(
+               fun(Row, Acc) ->
+                       lists:foldl(fun(V, A) -> max(A, abs(V)) end,
+                                   Acc, Row)
+               end, 0.0, M),
+    1.0e-12 * MaxAbs.
+
+det_go(_M, Col, N, Acc, _Eps) when Col >= N ->
     {ok, Acc};
-det_go(M, Col, N, Acc) ->
+det_go(M, Col, N, Acc, Eps) ->
     case find_pivot(M, Col, N) of
-        {PivotAbs, PivotRow} when PivotAbs > ?PIVOT_TOL ->
+        {PivotAbs, PivotRow} when PivotAbs > Eps ->
             {M1, Sign} =
                 case PivotRow =:= Col of
                     true -> {M, 1.0};
@@ -196,7 +270,7 @@ det_go(M, Col, N, Acc) ->
                 end,
             Pivot = element_at(M1, Col, Col),
             Eliminated = eliminate_below(M1, Col, N, Pivot),
-            det_go(Eliminated, Col + 1, N, Acc * Sign * Pivot);
+            det_go(Eliminated, Col + 1, N, Acc * Sign * Pivot, Eps);
         {_PivotAbs, _PivotRow} ->
             {ok, 0.0}
     end.
@@ -220,10 +294,18 @@ eliminate_below(M, Col, N, Pivot) ->
 
 %% ---------------------------------------------------------------------------
 %% Inverse: Gauss-Jordan with partial pivoting on [M | I].
+%% Pivot tolerance is scale-aware: eps = 1.0e-12 * max|entry| of the
+%% input (0 if all-zero); a pivot with magnitude <= eps is singular.
 %% ---------------------------------------------------------------------------
 
--spec inverse(matrix()) -> op_result().
+-spec inverse(matrix_in()) -> op_result().
 inverse(Matrix) ->
+    try inverse_go_entry(Matrix)
+    catch
+        error:badarith -> {error, overflow}
+    end.
+
+inverse_go_entry(Matrix) ->
     case validate(Matrix) of
         {ok, M} ->
             {R, C} = shape(M),
@@ -231,7 +313,7 @@ inverse(Matrix) ->
                 R =:= C ->
                     Aug = [Row ++ identity_row(I, R)
                            || {Row, I} <- lists:zip(M, lists:seq(0, R - 1))],
-                    case inverse_go(Aug, 0, R) of
+                    case inverse_go(Aug, 0, R, pivot_eps(M)) of
                         {ok, Done} ->
                             {ok, [lists:sublist(Row, R + 1, R) || Row <- Done]};
                         {error, _} = Err ->
@@ -247,11 +329,11 @@ inverse(Matrix) ->
 identity_row(I, N) ->
     [case I =:= J of true -> 1.0; false -> 0.0 end || J <- lists:seq(0, N - 1)].
 
-inverse_go(M, Col, N) when Col >= N ->
+inverse_go(M, Col, N, _Eps) when Col >= N ->
     {ok, M};
-inverse_go(M, Col, N) ->
+inverse_go(M, Col, N, Eps) ->
     case find_pivot(M, Col, N) of
-        {PivotAbs, PivotRow} when PivotAbs > ?PIVOT_TOL ->
+        {PivotAbs, PivotRow} when PivotAbs > Eps ->
             M1 = case PivotRow =:= Col of
                      true -> M;
                      false -> swap_rows(M, Col, PivotRow)
@@ -261,7 +343,7 @@ inverse_go(M, Col, N) ->
             Normalised = [V / Pivot || V <- PivotRowVals],
             M2 = replace_row(M1, Col, Normalised),
             M3 = eliminate_other_rows(M2, Col, N, Normalised),
-            inverse_go(M3, Col + 1, N);
+            inverse_go(M3, Col + 1, N, Eps);
         _ ->
             {error, singular}
     end.
@@ -387,12 +469,22 @@ parse_entries([Entry | Rest]) ->
     end.
 
 %% Accepts integers, decimals and scientific notation.
+%% string:to_float/1 requires a decimal point, so exponent forms
+%% without one ("1e3", "-2E-2") are normalized before parsing.
 parse_number(Token) ->
     case string:to_float(Token) of
         {Value, []} ->
             {ok, Value};
         {error, _} ->
-            parse_integer_token(Token);
+            case normalize_exponent(Token) of
+                Token ->
+                    parse_integer_token(Token);
+                Normalized ->
+                    case string:to_float(Normalized) of
+                        {Value2, []} -> {ok, Value2};
+                        _ -> parse_integer_token(Token)
+                    end
+            end;
         {Value, Rest} ->
             case string:trim(Rest) of
                 [] -> {ok, Value};
@@ -400,13 +492,30 @@ parse_number(Token) ->
             end
     end.
 
+%% Insert ".0" before e/E when the token has an exponent but no
+%% decimal point; otherwise return the token unchanged.
+normalize_exponent(Token) ->
+    case {string:find(Token, "."), string:find(Token, "e"), string:find(Token, "E")} of
+        {nomatch, ExpStr, _} when ExpStr =/= nomatch ->
+            insert_decimal_before_exp(Token, ExpStr);
+        {nomatch, nomatch, ExpStr} when ExpStr =/= nomatch ->
+            insert_decimal_before_exp(Token, ExpStr);
+        _ ->
+            Token
+    end.
+
+insert_decimal_before_exp(Token, Suffix) ->
+    PrefixLen = length(Token) - length(Suffix),
+    {Prefix, _} = lists:split(PrefixLen, Token),
+    Prefix ++ ".0" ++ Suffix.
+
 parse_integer_token(Token) ->
     case string:to_integer(Token) of
-        {Int, []} -> {ok, float(Int)};
+        {Int, []} -> safe_float(Int);
         {error, _} -> {error, parse_float};
         {Int, Rest} ->
             case string:trim(Rest) of
-                [] -> {ok, float(Int)};
+                [] -> safe_float(Int);
                 _ -> {error, parse_float}
             end
     end.
