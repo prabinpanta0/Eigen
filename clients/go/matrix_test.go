@@ -454,8 +454,33 @@ func TestHugeDimensionsRejected(t *testing.T) {
 	}
 }
 
-func TestPivotExactlyAtTolerance(t *testing.T) {
-	// Pivot magnitude == pivotTolerance (1e-12) counts as zero/singular.
+// checkInverseRel verifies Inverse(m) succeeds and equals want entrywise
+// to a relative tolerance (exact equality would be brittle for large
+// reciprocals such as 1/1e-12).
+func checkInverseRel(t *testing.T, name string, m, want Matrix) {
+	t.Helper()
+	got, err := Inverse(m)
+	if err != nil {
+		t.Errorf("%s: unexpected error: %v", name, err)
+		return
+	}
+	if got.Rows != want.Rows || got.Cols != want.Cols || len(got.Data) != len(want.Data) {
+		t.Errorf("%s: got %dx%d (%s), want %dx%d", name, got.Rows, got.Cols, Format(got), want.Rows, want.Cols)
+		return
+	}
+	for i := range want.Data {
+		w := want.Data[i]
+		if math.IsNaN(got.Data[i]) || math.IsInf(got.Data[i], 0) || math.Abs(got.Data[i]-w) > 1e-12*math.Abs(w) {
+			t.Errorf("%s: element %d: got %v, want %v (rel tol 1e-12); got %s, want %s", name, i, got.Data[i], w, Format(got), Format(want))
+		}
+	}
+}
+
+func TestScaleAwarePivotBoundary(t *testing.T) {
+	// Under the scale-aware policy eps = 1e-12 * maxAbs(input), a 1x1
+	// entry equals its own scale, so eps = 1e-24 and the pivot (1e-12)
+	// is well above it: [1e-12] is NOT singular. (Under the former
+	// absolute 1e-12 cutoff it was treated as singular.)
 	m, err := NewMatrix(1, 1, 1e-12)
 	if err != nil {
 		t.Fatalf("NewMatrix: %v", err)
@@ -464,18 +489,51 @@ func TestPivotExactlyAtTolerance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Det([1e-12]): unexpected error: %v", err)
 	}
-	if d != 0 || math.Signbit(d) {
-		t.Errorf("Det([1e-12]) = %v, want 0", d)
+	if d != 1e-12 {
+		t.Errorf("Det([1e-12]) = %v, want 1e-12", d)
 	}
-	if _, err := Inverse(m); err == nil {
-		t.Error("Inverse([1e-12]): expected singular error")
-	}
-	// Just above the cutoff is not singular (sanity check on the boundary).
+	checkInverseRel(t, "Inverse([1e-12])", m, Matrix{Rows: 1, Cols: 1, Data: []float64{1e12}})
+
+	// [2e-12] likewise succeeds (unchanged outcome from round 1).
 	m2, err := NewMatrix(1, 1, 2e-12)
 	if err != nil {
 		t.Fatalf("NewMatrix: %v", err)
 	}
-	if _, err := Inverse(m2); err != nil {
-		t.Errorf("Inverse([2e-12]): unexpected error: %v", err)
+	checkInverseRel(t, "Inverse([2e-12])", m2, Matrix{Rows: 1, Cols: 1, Data: []float64{5e11}})
+	if d2, err := Det(m2); err != nil || d2 != 2e-12 {
+		t.Errorf("Det([2e-12]) = %v, %v; want 2e-12, nil", d2, err)
+	}
+}
+
+func TestScaleAwareSingularity(t *testing.T) {
+	// Tiny but well-scaled 1x1: not singular under the relative policy.
+	tiny, err := NewMatrix(1, 1, 1e-13)
+	if err != nil {
+		t.Fatalf("NewMatrix: %v", err)
+	}
+	if d, err := Det(tiny); err != nil || d != 1e-13 {
+		t.Errorf("Det([[1e-13]]) = %v, %v; want 1e-13, nil", d, err)
+	}
+	checkInverseRel(t, "Inverse([[1e-13]])", tiny, Matrix{Rows: 1, Cols: 1, Data: []float64{1e13}})
+
+	singularCases := []struct {
+		name string
+		m    Matrix
+	}{
+		{"scaled singular [[1e13,2e13],[2e13,4e13]]", Matrix{Rows: 2, Cols: 2, Data: []float64{1e13, 2e13, 2e13, 4e13}}},
+		{"singular [[1,2],[2,4]]", Matrix{Rows: 2, Cols: 2, Data: []float64{1, 2, 2, 4}}},
+		{"zero 1x1 [[0]]", Matrix{Rows: 1, Cols: 1, Data: []float64{0}}},
+		{"zero 2x2", Matrix{Rows: 2, Cols: 2, Data: []float64{0, 0, 0, 0}}},
+	}
+	for _, tc := range singularCases {
+		d, err := Det(tc.m)
+		if err != nil {
+			t.Errorf("Det(%s): unexpected error: %v", tc.name, err)
+		} else if d != 0 || math.Signbit(d) {
+			t.Errorf("Det(%s) = %v, want 0", tc.name, d)
+		}
+		if _, err := Inverse(tc.m); err == nil {
+			t.Errorf("Inverse(%s): expected singular error", tc.name)
+		}
 	}
 }

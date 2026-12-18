@@ -7,12 +7,35 @@ import (
 	"strings"
 )
 
-// pivotTolerance is the threshold below which a pivot is treated as zero:
-// a pivot whose magnitude is <= pivotTolerance counts as zero/singular.
-// The absolute cutoff is the cross-client contract (it matches the C++
-// engine, and all other clients apply exactly this bound). It is
-// deliberate — do NOT make it scale-aware.
+// pivotTolerance is the relative factor used for the scale-aware
+// singularity threshold: a pivot is treated as zero/singular when its
+// magnitude is <= pivotTolerance * maxAbs, where maxAbs is the largest
+// absolute entry of the input matrix. This makes the criterion scale
+// invariant: scaling the input by a non-zero factor scales both the
+// pivots and the threshold by the same factor, so a well-conditioned
+// tiny matrix such as [1e-13] is not singular merely for being small in
+// absolute terms, while a scaled singular matrix such as
+// [[1e13,2e13],[2e13,4e13]] is still singular. For an all-zero matrix
+// maxAbs is 0, the threshold is 0, and a zero pivot (0 <= 0) is singular.
 const pivotTolerance = 1e-12
+
+// maxAbsEntry returns the largest absolute value among data (0 if all zero).
+func maxAbsEntry(data []float64) float64 {
+	maxAbs := 0.0
+	for _, v := range data {
+		if a := math.Abs(v); a > maxAbs {
+			maxAbs = a
+		}
+	}
+	return maxAbs
+}
+
+// singularEps returns the scale-aware pivot threshold for a matrix with
+// the given entries: pivotTolerance * maxAbs(entries), or 0 for an
+// all-zero matrix.
+func singularEps(data []float64) float64 {
+	return pivotTolerance * maxAbsEntry(data)
+}
 
 // maxInt is the maximum int value, used for dimension-overflow checks.
 const maxInt = int(^uint(0) >> 1)
@@ -238,19 +261,22 @@ func Det(m Matrix) (float64, error) {
 		return 0, fmt.Errorf("non-square matrix: determinant requires a square matrix, got %dx%d", m.Rows, m.Cols)
 	}
 	n := m.Rows
+	// Compute the scale-aware threshold from the input matrix before
+	// the working copy is mutated by elimination.
+	eps := singularEps(m.Data)
 	a := make([]float64, len(m.Data))
 	copy(a, m.Data)
 	det := 1.0
 	for col := 0; col < n; col++ {
 		pivot := col
-		maxAbs := math.Abs(a[col*n+col])
+		pivotAbs := math.Abs(a[col*n+col])
 		for r := col + 1; r < n; r++ {
-			if v := math.Abs(a[r*n+col]); v > maxAbs {
-				maxAbs = v
+			if v := math.Abs(a[r*n+col]); v > pivotAbs {
+				pivotAbs = v
 				pivot = r
 			}
 		}
-		if maxAbs <= pivotTolerance {
+		if pivotAbs <= eps {
 			return 0, nil
 		}
 		if pivot != col {
@@ -284,6 +310,9 @@ func Inverse(m Matrix) (Matrix, error) {
 		return Matrix{}, fmt.Errorf("non-square matrix: inverse requires a square matrix, got %dx%d", m.Rows, m.Cols)
 	}
 	n := m.Rows
+	// Compute the scale-aware threshold from the input matrix before
+	// the augmented working copy is mutated by elimination.
+	eps := singularEps(m.Data)
 	width := 2 * n
 	aug := make([]float64, n*width)
 	for i := 0; i < n; i++ {
@@ -294,14 +323,14 @@ func Inverse(m Matrix) (Matrix, error) {
 	}
 	for col := 0; col < n; col++ {
 		pivot := col
-		maxAbs := math.Abs(aug[col*width+col])
+		pivotAbs := math.Abs(aug[col*width+col])
 		for r := col + 1; r < n; r++ {
-			if v := math.Abs(aug[r*width+col]); v > maxAbs {
-				maxAbs = v
+			if v := math.Abs(aug[r*width+col]); v > pivotAbs {
+				pivotAbs = v
 				pivot = r
 			}
 		}
-		if maxAbs <= pivotTolerance {
+		if pivotAbs <= eps {
 			return Matrix{}, fmt.Errorf("singular matrix: cannot invert a singular matrix (pivot %d too small)", col)
 		}
 		if pivot != col {
