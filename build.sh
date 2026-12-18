@@ -299,6 +299,13 @@ run_tests() {
         info "gfortran not found; skipping Fortran tests (try: nix develop)."
     fi
 
+    log "Running Odin tests..."
+    if have odin; then
+        odin test "${repo_root}/clients/odin"
+    else
+        info "odin not found; skipping Odin tests (try: nix develop)."
+    fi
+
     log "Running BQN tests..."
     if have bqn; then
         local bqn_main="${build_dir}/eigen-bqn-main.bqn"

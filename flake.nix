@@ -292,6 +292,23 @@
           '';
         };
 
+        eigen-odin = stdenv.mkDerivation {
+          pname = "eigen-odin";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.odin ];
+          buildPhase = ''
+            runHook preBuild
+            odin build clients/odin -out:eigen-odin-bin
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 eigen-odin-bin $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
         # BQN ships as one concatenated script (eigen.bqn ++ main.bqn).
         eigen-bqn = stdenv.mkDerivation {
           pname = "eigen-bqn";
@@ -314,7 +331,7 @@
         packages = {
           inherit engine eigen-java eigen-go eigen-rust eigen-python
             eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
-            eigen-apl eigen-bqn eigen-fortran;
+            eigen-apl eigen-bqn eigen-fortran eigen-odin;
           eigen = eigen-java;
           default = eigen-java;
         };
@@ -540,6 +557,21 @@
             '';
           };
 
+          odin-vectors = stdenv.mkDerivation {
+            name = "eigen-odin-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.odin ];
+            buildPhase = ''
+              runHook preBuild
+              odin test clients/odin
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/odin-vectors-ok
+            '';
+          };
+
           bqn-vectors = stdenv.mkDerivation {
             name = "eigen-bqn-vectors";
             src = self;
@@ -565,7 +597,7 @@
             cargo rustc
             go
             python3
-            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran
+            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin
           ];
           shellHook = ''
             echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"
