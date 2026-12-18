@@ -5,8 +5,14 @@
 #   ./build.sh              build engine + app
 #   ./build.sh --engine     build only the C++ engine
 #   ./build.sh --app        build only the Java app
-#   ./build.sh --test       build, then run C++ (ctest) and Java (mvn test) tests
+#   ./build.sh --test       build, then run every available language test
+#                           suite (C++, Java, Python, Go, Rust) against
+#                           the shared tests/vectors.txt; suites whose
+#                           toolchain is missing are skipped with a note
 #   ./build.sh --clean      remove build outputs
+#
+# With Nix, everything is available in one shell:  nix develop
+# (`nix flake check` runs the same suites in the sandbox).
 #
 # Environment overrides:
 #   CXX         C++ compiler (default: clang++, then g++)
@@ -90,8 +96,8 @@ check_java() {
     local version_line major
     version_line="$(java -version 2>&1 | head -n 1)"
     major="$(echo "${version_line}" | sed -E 's/.*version "([0-9]+).*/\1/')"
-    if [ -n "${major}" ] && [ "${major}" -lt 22 ] 2>/dev/null; then
-        die "Java ${major} found, but the FFM API needs Java 22+ (project targets 25)"
+    if [ -n "${major}" ] && [ "${major}" -lt 25 ] 2>/dev/null; then
+        die "Java ${major} found, but the project targets Java 25 (pom.xml sets release 25)"
     fi
 }
 
@@ -182,16 +188,115 @@ run_tests() {
     log "Running C++ tests..."
     if [ -f "${build_dir}/CTestTestfile.cmake" ]; then
         ctest --test-dir "${build_dir}" --output-on-failure
+    elif [ -f "${engine_dir}/CMakeLists.txt" ] && have cmake; then
+        cmake -S "${engine_dir}" -B "${build_dir}" >/dev/null
+        cmake --build "${build_dir}"
+        ctest --test-dir "${build_dir}" --output-on-failure
     else
-        info "No CTest configuration in ${build_dir}; skipping C++ tests."
+        info "No CMake/CTest configuration; skipping C++ tests."
     fi
 
-    log "Running Java tests..."
+    log "Running Java tests (shared vectors via FFM)..."
     if [ -f "${app_dir}/pom.xml" ]; then
         check_java
-        mvn_cmd test
+        local java_test_classes="${build_dir}/java-test-classes"
+        mkdir -p "${java_test_classes}"
+        javac -d "${java_test_classes}" \
+            $(find "${app_dir}/src/main/java" -name '*.java') \
+            "${app_dir}/src/test/java/matcalc/VectorsCheck.java"
+        EIGEN_LIB="${output_lib}" java --enable-native-access=ALL-UNNAMED \
+            -cp "${java_test_classes}" matcalc.VectorsCheck \
+            "${repo_root}/tests/vectors.txt"
     else
         info "No pom.xml in ${app_dir} yet; skipping Java tests."
+    fi
+
+    log "Running Python tests..."
+    if have python3; then
+        PYTHONPATH="${repo_root}/clients/python" python3 -m unittest discover \
+            -s "${repo_root}/clients/python/tests"
+    else
+        info "python3 not found; skipping Python tests (try: nix develop)."
+    fi
+
+    log "Running Go tests..."
+    if have go; then
+        (cd "${repo_root}/clients/go" && go test ./...)
+    else
+        info "go not found; skipping Go tests (try: nix develop)."
+    fi
+
+    log "Running Rust tests..."
+    if have cargo; then
+        cargo test --offline --quiet --manifest-path "${repo_root}/clients/rust/Cargo.toml"
+    else
+        info "cargo not found; skipping Rust tests (try: nix develop)."
+    fi
+
+    # --- Niche language clients (skip-if-missing, same vectors) ---
+
+    log "Running Lua tests..."
+    if have lua; then
+        (cd "${repo_root}/clients/lua" && lua tests/vectors_test.lua)
+    elif have lua5.4; then
+        (cd "${repo_root}/clients/lua" && lua5.4 tests/vectors_test.lua)
+    else
+        info "lua not found; skipping Lua tests (try: nix develop)."
+    fi
+
+    log "Running Racket tests..."
+    if have raco; then
+        raco test --quiet "${repo_root}/clients/racket/tests"
+    else
+        info "raco not found; skipping Racket tests (try: nix develop)."
+    fi
+
+    log "Running Erlang tests..."
+    if have erlc && have erl; then
+        local erlang_ebin="${build_dir}/erlang-ebin"
+        mkdir -p "${erlang_ebin}"
+        erlc -o "${erlang_ebin}" "${repo_root}/clients/erlang/src/"*.erl
+        erl -noshell -pa "${erlang_ebin}" -s vectors_test main -- \
+            "${repo_root}/tests/vectors.txt"
+    else
+        info "erlang not found; skipping Erlang tests (try: nix develop)."
+    fi
+
+    log "Running Elixir tests..."
+    if have mix; then
+        (cd "${repo_root}/clients/elixir" && \
+            HOME="${build_dir}/elixir-home" MIX_HOME="${build_dir}/elixir-home/.mix" \
+            HEX_OFFLINE=1 mix test)
+    else
+        info "mix not found; skipping Elixir tests (try: nix develop)."
+    fi
+
+    log "Running Julia tests..."
+    if have julia; then
+        JULIA_DEPOT_PATH="${build_dir}/julia-depot" \
+            julia --startup-file=no "${repo_root}/clients/julia/tests/vectors_test.jl"
+    else
+        info "julia not found; skipping Julia tests (try: nix develop)."
+    fi
+
+    log "Running APL tests..."
+    if have apl; then
+        apl -s -f "${repo_root}/clients/apl/eigen.apl" \
+            -f "${repo_root}/clients/apl/tests/vectors_test.apl" -- \
+            "${repo_root}/tests/vectors.txt" "${repo_root}/clients/apl/eigen.apl"
+    else
+        info "apl not found; skipping APL tests (try: nix develop)."
+    fi
+
+    log "Running BQN tests..."
+    if have bqn; then
+        local bqn_main="${build_dir}/eigen-bqn-main.bqn"
+        local bqn_test="${build_dir}/eigen-bqn-test.bqn"
+        cat "${repo_root}/clients/bqn/eigen.bqn" "${repo_root}/clients/bqn/main.bqn" > "${bqn_main}"
+        cat "${repo_root}/clients/bqn/eigen.bqn" "${repo_root}/clients/bqn/tests/vectors_test.bqn" > "${bqn_test}"
+        bqn "${bqn_test}" "${bqn_main}" "${repo_root}/tests/vectors.txt"
+    else
+        info "bqn not found; skipping BQN tests (try: nix develop)."
     fi
 }
 
@@ -203,6 +308,9 @@ clean_all() {
         make -C "${engine_dir}" clean || true
     fi
     rm -rf "${output_lib_dir}"
+    rm -rf "${repo_root}/clients/rust/target" "${repo_root}/clients/go/eigen" \
+        "${repo_root}/clients/elixir/_build" "${repo_root}/clients/elixir/eigen" \
+        "${build_dir}/erlang-ebin" "${build_dir}/elixir-home" "${build_dir}/julia-depot"
     if [ -f "${app_dir}/pom.xml" ]; then
         mvn_cmd clean || true
     fi
