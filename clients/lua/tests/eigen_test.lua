@@ -1,5 +1,6 @@
 -- Unit tests for Sourcery review fixes: integer-overflow wrap, non-finite
--- results, sparse tables, and malformed bracketed literals.
+-- results, sparse tables, malformed bracketed literals, and the
+-- scale-aware pivot tolerance in det/inverse.
 -- Usage (from clients/lua): lua tests/eigen_test.lua
 -- (via nix: nix run nixpkgs#lua5_4 -- tests/eigen_test.lua)
 
@@ -165,6 +166,30 @@ check("valid_single_row_nested", parse_eq("[[1,2]]", {{1, 2}}))
 check("valid_single_bracketed", parse_eq("[1,2;3,4]", {{1, 2}, {3, 4}}))
 check("valid_single_bracket", parse_eq("[1,2]", {{1, 2}}))
 check("valid_plain", parse_eq("1,2;3,4", {{1, 2}, {3, 4}}))
+
+-- 5. Scale-aware pivot tolerance: eps = 1e-12 * max|a_ij| over the input
+-- (eps = 0 for the all-zero matrix); pivot <= eps is singular.
+do
+  check("det_tiny_1x1", eigen.det({{1e-13}}) == 1e-13,
+    tostring(eigen.det({{1e-13}})))
+
+  local ok, inv = pcall(eigen.inverse, {{1e-13}})
+  check("inverse_tiny_1x1_ok", ok and approx(inv[1][1], 1e13),
+    ok and tostring(inv[1][1]) or tostring(inv))
+
+  check("det_scaled_singular",
+    eigen.det({{1e13, 2e13}, {2e13, 4e13}}) == 0.0,
+    tostring(eigen.det({{1e13, 2e13}, {2e13, 4e13}})))
+  expect_error("inverse_scaled_singular", function()
+    return eigen.inverse({{1e13, 2e13}, {2e13, 4e13}})
+  end)
+
+  check("det_zero_matrix", eigen.det({{0, 0}, {0, 0}}) == 0.0,
+    tostring(eigen.det({{0, 0}, {0, 0}})))
+  expect_error("inverse_zero_matrix", function()
+    return eigen.inverse({{0, 0}, {0, 0}})
+  end)
+end
 
 print(string.format("%d passed, %d failed, %d total", passed, failed, passed + failed))
 os.exit(failed > 0 and 1 or 0)

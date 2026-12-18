@@ -3,7 +3,8 @@
 
 local eigen = {}
 
-local PIVOT_TOL = 1e-12
+-- Relative pivot tolerance; see pivot_eps below.
+local PIVOT_REL_TOL = 1e-12
 
 local function fail(msg)
   error(msg, 0)
@@ -189,10 +190,31 @@ local function require_square(a, op)
   return rows
 end
 
+-- Scale-aware pivot threshold: eps = PIVOT_REL_TOL * max|a_ij| over the
+-- input matrix (eps = 0 if all entries are zero). A pivot with
+-- |pivot| <= eps is treated as zero, so uniformly tiny (or huge)
+-- matrices are judged relative to their own scale, not absolutely.
+-- For the all-zero matrix eps is 0 and a zero pivot still satisfies
+-- |pivot| <= eps, so it is correctly reported singular.
+local function pivot_eps(a, n)
+  local scale = 0.0
+  for i = 1, n do
+    for j = 1, n do
+      local v = math.abs(a[i][j])
+      if v > scale then
+        scale = v
+      end
+    end
+  end
+  return PIVOT_REL_TOL * scale
+end
+
 -- Determinant via Gaussian elimination with partial pivoting.
--- Returns 0 when the best available pivot is within PIVOT_TOL of zero.
+-- Returns 0.0 when the best available pivot is within the scale-aware
+-- pivot threshold (see pivot_eps) of zero.
 function eigen.det(a)
   local n = require_square(a, "det")
+  local eps = pivot_eps(a, n)
   local m = copy(a)
   local result = 1.0
   for col = 1, n do
@@ -205,7 +227,7 @@ function eigen.det(a)
         pivot = r
       end
     end
-    if best <= PIVOT_TOL then
+    if best <= eps then
       return 0.0
     end
     if pivot ~= col then
@@ -232,8 +254,11 @@ end
 eigen.determinant = eigen.det
 
 -- Inverse via Gauss-Jordan elimination with partial pivoting.
+-- Errors as singular when the best available pivot is within the
+-- scale-aware pivot threshold (see pivot_eps) of zero.
 function eigen.inverse(a)
   local n = require_square(a, "inverse")
+  local eps = pivot_eps(a, n)
   local aug = {}
   for i = 1, n do
     local row = {}
@@ -255,7 +280,7 @@ function eigen.inverse(a)
         pivot = r
       end
     end
-    if best <= PIVOT_TOL then
+    if best <= eps then
       fail("singular matrix: no inverse exists")
     end
     if pivot ~= col then
