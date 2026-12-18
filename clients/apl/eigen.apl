@@ -199,7 +199,7 @@ ok: R←s×m
  R←⍉m
 ∇
 
-∇R←Det m;n;w;k;p;i;best;mx;piv;f;sign;d;rowk
+∇R←Det m;n;w;k;p;i;best;mx;piv;f;sign;d;rowk;smax;eps
 ⍝ Determinant as a 1x1 matrix, by Gaussian elimination with
 ⍝ partial pivoting. m must be square; singular m gives 0.
  →((1⊃⍴m)=(2⊃⍴m))/square
@@ -211,7 +211,9 @@ square: n←1⊃⍴m
  d←m[1;1]
  sign←1
  →fin
-big: w←m+0.0
+big: smax←⌈/∊|m
+ eps←1E¯12×smax
+ w←m+0.0
  sign←1
  d←1
  k←1
@@ -226,7 +228,7 @@ newbest: mx←|w[p;k]
  best←p
 nextp: p←p+1
  →Lpiv
-dopiv: →(mx≤1E¯12)/zero
+dopiv: →(mx≤eps)/zero
  →(best=k)/noswap
  rowk←w[k;]
  w[k;]←w[best;]
