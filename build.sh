@@ -288,6 +288,17 @@ run_tests() {
         info "apl not found; skipping APL tests (try: nix develop)."
     fi
 
+    log "Running Fortran tests..."
+    if have gfortran; then
+        local fortran_test="${build_dir}/fortran-vectors-test"
+        gfortran -O2 -o "${fortran_test}" \
+            "${repo_root}/clients/fortran/eigen.f90" \
+            "${repo_root}/clients/fortran/tests/vectors_test.f90"
+        "${fortran_test}" "${repo_root}/tests/vectors.txt"
+    else
+        info "gfortran not found; skipping Fortran tests (try: nix develop)."
+    fi
+
     log "Running BQN tests..."
     if have bqn; then
         local bqn_main="${build_dir}/eigen-bqn-main.bqn"
