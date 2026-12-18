@@ -51,19 +51,30 @@ public final class Main {
                     System.out.println(Matrix.format_number(d));
                 }
                 default -> {
-                    System.err.println("error: unknown op '" + op + "'");
+                    System.err.println("error: unknown op '" + sanitize(op) + "'");
                     usage();
                     return 2;
                 }
             }
             return 0;
         } catch (NumberFormatException e) {
-            System.err.println("error: bad scalar '" + args[1] + "'");
+            System.err.println("error: bad scalar '" + sanitize(args[1]) + "'");
             return 2;
         } catch (RuntimeException e) {
-            System.err.println("error: " + e.getMessage());
+            System.err.println("error: " + sanitize(e.getMessage()));
             return 1;
         }
+    }
+
+    /** Replaces ISO control characters (e.g. terminal escapes) with '?'. */
+    static String sanitize(String s) {
+        if (s == null) return "null";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            sb.append(Character.isISOControl(c) ? '?' : c);
+        }
+        return sb.toString();
     }
 
     private static void usage() {

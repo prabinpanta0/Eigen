@@ -15,9 +15,15 @@ public final class Matrix {
             throw new IllegalArgumentException("matrix dimensions must be positive");
         }
         Objects.requireNonNull(data, "data");
-        if (data.length != rows * cols) {
+        long count;
+        try {
+            count = Math.multiplyExact((long) rows, (long) cols);
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("matrix dimensions overflow: " + rows + "x" + cols);
+        }
+        if (count > Integer.MAX_VALUE || count != data.length) {
             throw new IllegalArgumentException(
-                    "expected " + rows * cols + " values, got " + data.length);
+                    "expected " + count + " values, got " + data.length);
         }
         this.rows = rows;
         this.cols = cols;
@@ -29,7 +35,16 @@ public final class Matrix {
             throw new IllegalArgumentException("matrix must be non-empty");
         }
         int cols = rows_data[0].length;
-        double[] flat = new double[rows_data.length * cols];
+        long count;
+        try {
+            count = Math.multiplyExact((long) rows_data.length, (long) cols);
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("matrix dimensions overflow");
+        }
+        if (count > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("matrix dimensions overflow: " + count);
+        }
+        double[] flat = new double[(int) count];
         for (int i = 0; i < rows_data.length; i++) {
             if (rows_data[i].length != cols) {
                 throw new IllegalArgumentException("ragged matrix literal");
@@ -45,17 +60,24 @@ public final class Matrix {
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("empty matrix literal");
         }
-        String[] row_parts = trimmed.split(";");
+        String[] row_parts = trimmed.split(";", -1);
         double[][] rows_data = new double[row_parts.length][];
         for (int i = 0; i < row_parts.length; i++) {
-            String[] entries = row_parts[i].split(",");
+            if (row_parts[i].trim().isEmpty()) {
+                throw new IllegalArgumentException("empty row in literal");
+            }
+            String[] entries = row_parts[i].split(",", -1);
             rows_data[i] = new double[entries.length];
             for (int j = 0; j < entries.length; j++) {
+                String entry = entries[j].trim();
+                if (entry.isEmpty()) {
+                    throw new IllegalArgumentException("empty entry in literal");
+                }
                 try {
-                    rows_data[i][j] = Double.parseDouble(entries[j].trim());
+                    rows_data[i][j] = Double.parseDouble(entry);
                 } catch (NumberFormatException e) {
                     throw new IllegalArgumentException(
-                            "bad number '" + entries[j].trim() + "' in literal");
+                            "bad number '" + Main.sanitize(entry) + "' in literal");
                 }
             }
         }
@@ -89,6 +111,7 @@ public final class Matrix {
     public boolean close_to(Matrix other, double tol) {
         if (rows != other.rows || cols != other.cols) return false;
         for (int i = 0; i < data.length; i++) {
+            if (Double.isNaN(data[i]) || Double.isNaN(other.data[i])) return false;
             if (Math.abs(data[i] - other.data[i]) > tol) return false;
         }
         return true;

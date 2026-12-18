@@ -119,7 +119,11 @@ public final class VectorsCheck {
     private static Matrix next_matrix(Deque<String> tokens) {
         int rows = Integer.parseInt(tokens.poll());
         int cols = Integer.parseInt(tokens.poll());
-        double[] data = new double[rows * cols];
+        long count = Math.multiplyExact((long) rows, (long) cols);
+        if (count > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("matrix dimensions overflow: " + rows + "x" + cols);
+        }
+        double[] data = new double[(int) count];
         for (int i = 0; i < data.length; i++) {
             data[i] = Double.parseDouble(tokens.poll());
         }

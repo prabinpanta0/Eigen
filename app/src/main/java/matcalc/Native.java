@@ -67,9 +67,36 @@ public final class Native {
             configured = System.getenv("EIGEN_LIB");
         }
         if (configured != null && !configured.isBlank()) {
-            return SymbolLookup.libraryLookup(Path.of(configured), Arena.global());
+            Path path = Path.of(configured);
+            // Accept either the library file itself or a directory
+            // containing it (e.g. engine/build/lib from ./build.sh).
+            if (java.nio.file.Files.isDirectory(path)) {
+                for (String name : library_filenames()) {
+                    Path candidate = path.resolve(name);
+                    if (java.nio.file.Files.isRegularFile(candidate)) {
+                        return SymbolLookup.libraryLookup(candidate, Arena.global());
+                    }
+                }
+            }
+            return SymbolLookup.libraryLookup(path, Arena.global());
         }
-        return SymbolLookup.libraryLookup("matcalc", Arena.global());
+        // CMake/Nix emit libmatcalc; build.sh's direct-compile fallback
+        // emits libeigen. Try both names on the platform search path.
+        try {
+            return SymbolLookup.libraryLookup("matcalc", Arena.global());
+        } catch (IllegalArgumentException | UnsatisfiedLinkError e) {
+            return SymbolLookup.libraryLookup("eigen", Arena.global());
+        }
+    }
+
+    private static String[] library_filenames() {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (os.contains("win")) {
+            return new String[] {"matcalc.dll", "eigen.dll"};
+        } else if (os.contains("mac") || os.contains("darwin")) {
+            return new String[] {"libmatcalc.dylib", "libeigen.dylib"};
+        }
+        return new String[] {"libmatcalc.so", "libeigen.so"};
     }
 
     /** Exception carrying an engine status code and its message. */
@@ -88,13 +115,18 @@ public final class Native {
         try {
             MemorySegment ptr = (MemorySegment) STATUS_STR.invokeExact(status);
             if (ptr == null || ptr.equals(MemorySegment.NULL)) return "engine error " + status;
+            // Downcall ADDRESS results are zero-sized segments; reinterpret
+            // with a bounded length before reading the C string.
+            MemorySegment bounded = ptr.reinterpret(512);
             StringBuilder sb = new StringBuilder();
-            for (long i = 0; ; i++) {
-                byte b = ptr.get(ValueLayout.JAVA_BYTE, i);
+            for (long i = 0; i < bounded.byteSize(); i++) {
+                byte b = bounded.get(ValueLayout.JAVA_BYTE, i);
                 if (b == 0) break;
                 sb.append((char) b);
             }
             return sb.toString();
+        } catch (Error e) {
+            throw e;
         } catch (Throwable e) {
             return "engine error " + status;
         }
@@ -120,6 +152,9 @@ public final class Native {
             if (status != 0) throw new EigenException(status);
             return new Matrix(out_rows, out_cols, read(out_seg, out_rows * out_cols));
         } catch (EigenException e) {
+            throw e;
+        } catch (Error e) {
+            // Fatal errors (OOM, ThreadDeath, ...) must propagate as-is.
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("native call failed", e);
@@ -171,6 +206,9 @@ public final class Native {
             return new Matrix(a.rows(), a.cols(), read(out_seg, a.rows() * a.cols()));
         } catch (EigenException e) {
             throw e;
+        } catch (Error e) {
+            // Fatal errors (OOM, ThreadDeath, ...) must propagate as-is.
+            throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("native call failed", e);
         }
@@ -186,6 +224,9 @@ public final class Native {
             if (status != 0) throw new EigenException(status);
             return new Matrix(out_rows, out_cols, read(out_seg, out_rows * out_cols));
         } catch (EigenException e) {
+            throw e;
+        } catch (Error e) {
+            // Fatal errors (OOM, ThreadDeath, ...) must propagate as-is.
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("native call failed", e);
