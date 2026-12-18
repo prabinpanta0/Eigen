@@ -139,13 +139,23 @@ function main()
     failed = 0
     for c in cases
         if c.status == "error"
-            try
-                result = run_case(c)
-                println("FAIL $(c.name): expected error, got $(EigenMat.format_matrix(result))")
-                failed += 1
+            # Only an EigenMat rejection (ErrorException) counts as the
+            # expected error; unrelated exceptions (MethodError, bugs)
+            # are failures. Formatting happens outside the try.
+            outcome = try
+                (:ok, run_case(c))
             catch e
+                (:err, e)
+            end
+            if outcome[1] === :err && outcome[2] isa ErrorException
                 println("ok $(c.name)")
                 passed += 1
+            elseif outcome[1] === :err
+                println("FAIL $(c.name): unexpected exception $(_errmsg(outcome[2]))")
+                failed += 1
+            else
+                println("FAIL $(c.name): expected error, got $(EigenMat.format_matrix(outcome[2]))")
+                failed += 1
             end
         elseif c.status == "ok"
             try

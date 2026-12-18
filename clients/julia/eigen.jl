@@ -115,22 +115,76 @@ format_number(x) = fmt(x)
 Parse a matrix literal such as `"1,2;3,4"` (rows separated by `;`,
 entries by `,`). The bracketed form `"[[1,2],[3,4]]"` is also accepted.
 """
+function _parse_bracketed_rows(text)
+    # Strict full-consumption parser for bracketed literals. Accepts exactly
+    # "[[r1],[r2],...]" (rows separated by commas) or "[1,2;3,4]", allowing
+    # whitespace around tokens. Any stray text before, between, or after the
+    # brackets (or missing/extra brackets/separators) is rejected instead of
+    # silently extracting well-formed row matches.
+    chars = collect(text)
+    len = length(chars)
+    pos = Ref(1)
+    function skip_ws()
+        while pos[] <= len && chars[pos[]] in (' ', '\t', '\n', '\r', '\f', '\v')
+            pos[] += 1
+        end
+    end
+    peek() = pos[] > len ? '\0' : chars[pos[]]
+    bad() = throw(ErrorException("malformed bracketed matrix literal $(repr(text))"))
+    pos[] = 2 # consume opening '[' (caller checked it)
+    skip_ws()
+    row_texts = String[]
+    if peek() == '['
+        while true
+            peek() == '[' || bad()
+            pos[] += 1
+            start = pos[]
+            while pos[] <= len && peek() != ']'
+                peek() == '[' && bad()
+                pos[] += 1
+            end
+            pos[] <= len || bad()
+            push!(row_texts, join(chars[start:(pos[] - 1)]))
+            pos[] += 1 # consume ']'
+            skip_ws()
+            c = peek()
+            if c == ','
+                pos[] += 1
+                skip_ws()
+                peek() == '[' || bad()
+            elseif c == ']'
+                pos[] += 1
+                break
+            else
+                bad()
+            end
+        end
+    else
+        start = pos[]
+        while pos[] <= len && peek() != ']'
+            peek() == '[' && bad()
+            pos[] += 1
+        end
+        pos[] <= len || bad()
+        inner = join(chars[start:(pos[] - 1)])
+        pos[] += 1 # consume ']'
+        row_texts = String.(split(inner, ';'))
+    end
+    skip_ws()
+    pos[] <= len && bad()
+    return row_texts
+end
+
 function parse_literal(literal::AbstractString)
     text = strip(literal)
     if isempty(text)
         throw(ErrorException("empty matrix literal"))
     end
     row_texts = nothing
-    if startswith(text, "[") && endswith(text, "]") && length(text) >= 2
-        inner = strip(text[nextind(text, 1):prevind(text, lastindex(text))])
-        if occursin('[', inner)
-            row_texts = [strip(m.captures[1]) for m in eachmatch(r"\[([^\[\]]*)\]", inner)]
-            if isempty(row_texts)
-                row_texts = split(inner, ';')
-            end
-        else
-            row_texts = split(inner, ';')
-        end
+    if startswith(text, "[")
+        row_texts = _parse_bracketed_rows(text)
+    elseif occursin('[', text) || occursin(']', text)
+        throw(ErrorException("malformed matrix literal $(repr(literal))"))
     else
         row_texts = split(text, ';')
     end
@@ -185,11 +239,31 @@ function _require_square(op::AbstractString, m)
     return r
 end
 
+function _check_finite_result(mat)
+    for v in mat
+        if !isfinite(v)
+            throw(ErrorException("non-finite result"))
+        end
+    end
+    return mat
+end
+
+# Scale-aware singularity from LU pivot magnitudes (never from |det|, whose
+# magnitude scales with entry magnitude: [1e-13] is well-conditioned while
+# [[1e13,2e13],[2e13,4e13]] is singular). eps = PIVOT_TOL * max|entry|.
+function _lu_pivot_singular(ma::Matrix{Float64})
+    F = LinearAlgebra.lu(ma; check = false)
+    scale = maximum(abs, ma) # ma is validated non-empty by _to_mat
+    eps = PIVOT_TOL * scale
+    singular = any(abs(F.U[i, i]) <= eps for i in 1:size(ma, 1))
+    return singular, F
+end
+
 function add(a::AbstractMatrix, b::AbstractMatrix)
     ma = _to_mat(a)
     mb = _to_mat(b)
     _check_same_shape("add", ma, mb)
-    return Matrix{Float64}(ma .+ mb)
+    return _check_finite_result(Matrix{Float64}(ma .+ mb))
 end
 add(a, b) = throw(ErrorException("add operands must be matrices, got $(typeof(a)) and $(typeof(b))"))
 
@@ -197,7 +271,7 @@ function sub(a::AbstractMatrix, b::AbstractMatrix)
     ma = _to_mat(a)
     mb = _to_mat(b)
     _check_same_shape("sub", ma, mb)
-    return Matrix{Float64}(ma .- mb)
+    return _check_finite_result(Matrix{Float64}(ma .- mb))
 end
 sub(a, b) = throw(ErrorException("sub operands must be matrices, got $(typeof(a)) and $(typeof(b))"))
 
@@ -207,7 +281,7 @@ function mul(a::AbstractMatrix, b::AbstractMatrix)
     if size(ma, 2) != size(mb, 1)
         throw(ErrorException("dimension mismatch in mul: $(_shape(ma)) vs $(_shape(mb))"))
     end
-    return Matrix{Float64}(ma * mb)
+    return _check_finite_result(Matrix{Float64}(ma * mb))
 end
 mul(a::Real, b::AbstractMatrix) = scale(b, a)
 mul(a::AbstractMatrix, b::Real) = scale(a, b)
@@ -218,7 +292,7 @@ function scale(a::AbstractMatrix, s::Real)
         throw(ErrorException("scalar must be finite, got $s"))
     end
     ma = _to_mat(a)
-    return Matrix{Float64}(ma .* Float64(s))
+    return _check_finite_result(Matrix{Float64}(ma .* Float64(s)))
 end
 scale(s::Real, a::AbstractMatrix) = scale(a, s)
 scale(a, s) = throw(ErrorException("scale expects a matrix and a scalar, got $(typeof(a)) and $(typeof(s))"))
@@ -233,23 +307,21 @@ end
 # computed via the LU factorization`s determinant (not LinearAlgebra.det on
 # the matrix itself, which would dispatch back to this method). `lu(;
 # check=false)` lets singular matrices yield determinant 0.
-function det(a::Matrix{Float64})
+function det(a::AbstractMatrix)
     ma = _to_mat(a)
     _require_square("det", ma)
-    F = LinearAlgebra.lu(ma; check=false)
-    return Float64(LinearAlgebra.det(F))
-end
-
-function _det_via_lu(ma::Matrix{Float64})
-    F = LinearAlgebra.lu(ma; check=false)
+    singular, F = _lu_pivot_singular(ma)
+    if singular
+        return 0.0
+    end
     return Float64(LinearAlgebra.det(F))
 end
 
 function inverse(a::AbstractMatrix)
     ma = _to_mat(a)
     _require_square("inverse", ma)
-    d = _det_via_lu(ma)
-    if !isfinite(d) || abs(d) <= 1e-12
+    singular, _F = _lu_pivot_singular(ma)
+    if singular
         throw(ErrorException("singular matrix"))
     end
     result = try
@@ -260,7 +332,7 @@ function inverse(a::AbstractMatrix)
         end
         throw(ErrorException(sprint(showerror, e)))
     end
-    return Matrix{Float64}(result)
+    return _check_finite_result(Matrix{Float64}(result))
 end
 inverse(a) = throw(ErrorException("inverse operand must be a matrix, got $(typeof(a))"))
 
