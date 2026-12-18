@@ -70,64 +70,120 @@ Scale←{
   𝕨×𝕩
 }
 
-# Remove row 𝕨 and column 𝕩... (DelRow: remove row 𝕨 from matrix 𝕩)
-DelRow←{
-  i←𝕨
-  m←𝕩
-  (i↑m)∾((i+1)↓m)
+# --- Pivoted elimination core (shared by Det and Inverse) ---
+# Globals mutated by GJStep: gAug (working rows), gN (size),
+# gEps (scale-aware pivot tolerance), gSing (1 if singular),
+# gDet (running determinant product, det mode), gMode (0=forward
+# elimination for det, 1=Gauss-Jordan for inverse), gK (step).
+
+gAug←⟨⟩
+gN←0
+gEps←0.0
+gSing←0
+gDet←1.0
+gMode←0
+gK←0
+
+Abs1←{|𝕩}
+
+PivotEps←{1E¯12 × (⌈´ ∾´ {Abs1¨𝕩}¨ 𝕩)}
+
+ReplaceAt←{𝕤
+  idx←0⊑𝕩
+  val←1⊑𝕩
+  xs←2⊑𝕩
+  (idx↑xs)∾⟨val⟩∾((idx+1)↓xs)
 }
 
-DelCol←{
-  j←𝕨
-  m←𝕩
-  { (j↑𝕩)∾((j+1)↓𝕩) }¨ m
+SwapRowsList←{𝕤
+  i←0⊑𝕩
+  j←1⊑𝕩
+  xs←2⊑𝕩
+  ri←i⊑xs
+  rj←j⊑xs
+  tmp←ReplaceAt ⟨i,rj,xs⟩
+  ReplaceAt ⟨j,ri,tmp⟩
 }
 
-# 𝕩 is ⟨matrix, row, col⟩; result is the minor deleting row/col.
-Minor←{
-  m←0⊑𝕩
-  i←1⊑𝕩
-  j←2⊑𝕩
-  j DelCol (i DelRow m)
+GJStep←{𝕤
+  kk←gK
+  ((kk≥gN) ∨ (gSing≡1)) ◶ ⟨{𝕤
+    colvals←{ Abs1 (kk⊑𝕩) }¨ (kk↓gAug)
+    pivOff←⊑⌽⍋colvals
+    pivRow←kk+pivOff
+    best←pivOff⊑colvals
+    (best≤gEps) ◶ ⟨{𝕤
+      prow0←pivRow⊑gAug
+      piv←kk⊑prow0
+      gDet↩gDet×piv
+      (pivRow≠kk) ◶ ⟨{𝕤
+        0
+      }, {𝕤
+        gAug↩SwapRowsList ⟨kk,pivRow,gAug⟩
+        gDet↩¯1×gDet
+      }⟩ @
+      prow←kk⊑gAug
+      nrow←{𝕩÷piv}¨prow
+      gAug↩ReplaceAt ⟨kk,nrow,gAug⟩
+      gAug↩ {
+        i←𝕩
+        row←i⊑gAug
+        doElim←(i≠kk) ∧ ((gMode≡1) ∨ (i>kk))
+        doElim ◶ ⟨{𝕤
+          row
+        }, {𝕤
+          row - ((kk⊑row) × nrow)
+        }⟩ @
+      }¨ ↕gN
+      gK↩kk+1
+      GJStep ⟨⟩
+    }, {𝕤
+      gSing↩1
+      0
+    }⟩ @
+  }, {𝕤
+    0
+  }⟩ @
 }
 
 Det←{
   m←𝕩
   Check (⊑≢m)≡(⊑≢⊑m)
-  n←⊑≢m
-  r0←0⊑m
-  (n≡1) ◶ ⟨{𝕤
-    +´ {
-      j←𝕩
-      (¯1⋆j) × (j⊑r0) × Det (Minor ⟨m,0,j⟩)
-    }¨ ↕n
+  gAug↩m
+  gN↩⊑≢m
+  gEps↩PivotEps m
+  gMode↩0
+  gSing↩0
+  gDet↩1.0
+  gK↩0
+  GJStep ⟨⟩
+  (gSing≡1) ◶ ⟨{𝕤
+    gDet
   }, {𝕤
-    0⊑r0
+    0.0
   }⟩ @
-}
-
-Cofactor←{
-  m←𝕩
-  nr←⊑≢m
-  nc←⊑≢⊑m
-  {
-    i←𝕩
-    {
-      j←𝕩
-      (¯1⋆(i+j)) × Det (Minor ⟨m,i,j⟩)
-    }¨ ↕nc
-  }¨ ↕nr
 }
 
 Inverse←{
   m←𝕩
   Check (⊑≢m)≡(⊑≢⊑m)
-  d←Det m
-  mx←⌈´ ∾´ {|𝕩}¨ m
   n←⊑≢m
-  ad←|d
-  Check ad > (1E¯12 × (mx ⋆ n))
-  (1÷d) × Transpose (Cofactor m)
+  gAug↩ {
+    i←𝕩
+    (i⊑m)∾(i=↕n)
+  }¨ ↕n
+  gN↩n
+  gEps↩PivotEps m
+  gMode↩1
+  gSing↩0
+  gDet↩1.0
+  gK↩0
+  GJStep ⟨⟩
+  (gSing≡1) ◶ ⟨{𝕤
+    {(n↓𝕩)}¨gAug
+  }, {𝕤
+    99⊑⟨1⟩
+  }⟩ @
 }
 
 # Index of first occurrence of 𝕨 in 𝕩, or ¯1.

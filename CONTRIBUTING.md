@@ -37,7 +37,7 @@ Before a PR merges, verify (in `nix develop`, or with local toolchains):
 - [ ] `nix flake check` passes (all languages vs `tests/vectors.txt`), or
       `./build.sh --test` for the toolchains you have.
 - [ ] New code ships with tests; a new language client wires its test runner
-      to `tests/vectors.txt` and reports the count (currently 24 cases).
+      to `tests/vectors.txt` and reports the count (currently 30 cases).
 - [ ] The touched clients still build and run their CLIs.
 
 ## Adding a language
