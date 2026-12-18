@@ -1,5 +1,6 @@
 """Run the shared test vectors (../../../tests/vectors.txt) against the API."""
 
+import math
 import sys
 import unittest
 from pathlib import Path

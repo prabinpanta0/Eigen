@@ -34,6 +34,9 @@ __all__ = [
 
 Number = Union[int, float]
 
+# Relative pivot tolerance: a pivot is treated as zero when its
+# magnitude is at most PIVOT_TOL * max|a_ij| over the input matrix
+# (scale-aware; see _pivot_tolerance).
 PIVOT_TOL = 1e-12
 DEFAULT_TOL = 1e-9
 
@@ -47,14 +50,17 @@ def _is_number(value) -> bool:
 
 
 def _to_float(value, what: str = "matrix entry") -> float:
+    # Error messages deliberately omit any representation of ``value``:
+    # formatting a huge int (or an object with a hostile ``__repr__``)
+    # can itself raise or hang, masking the real validation failure.
     if not _is_number(value):
-        raise EigenError(f"{what} must be a number, got {value!r}")
+        raise EigenError(f"{what} must be a number")
     try:
         result = float(value)
     except OverflowError as exc:
-        raise EigenError(f"{what} must be finite, got {value!r}") from exc
+        raise EigenError(f"{what} must be finite") from exc
     if not math.isfinite(result):
-        raise EigenError(f"{what} must be finite, got {value!r}")
+        raise EigenError(f"{what} must be finite")
     return result
 
 
@@ -419,31 +425,79 @@ def _require_square(a: Matrix, op: str) -> int:
     return a.rows
 
 
+def _pivot_tolerance(data) -> float:
+    """Scale-aware pivot threshold: ``PIVOT_TOL * max|a_ij|`` of the input.
+
+    Returns 0.0 for an all-zero matrix, so a zero pivot satisfies
+    ``pivot <= eps`` and is treated as singular (det 0 / no inverse).
+    """
+    max_abs = 0.0
+    for row in data:
+        for value in row:
+            magnitude = abs(value)
+            if magnitude > max_abs:
+                max_abs = magnitude
+    if max_abs == 0.0:
+        return 0.0
+    return PIVOT_TOL * max_abs
+
+
+def _require_finite_augmented(aug) -> None:
+    """Raise EigenError if any entry of the augmented matrix is non-finite."""
+    for row in aug:
+        for value in row:
+            if not math.isfinite(value):
+                raise EigenError("numeric result is not finite (overflow)")
+
+
 def determinant(a: Matrix) -> float:
     """Determinant via Gaussian elimination with partial pivoting.
 
-    A pivot whose magnitude is at most 1e-12 is treated as zero,
-    matching the C++ engine.
+    A pivot whose magnitude is at most ``1e-12 * max|a_ij|`` (relative
+    to the largest entry of the input) is treated as zero, so a
+    well-scaled tiny matrix such as ``[[1e-13]]`` is not spuriously
+    singular.  The pivot product is accumulated as a frexp
+    mantissa/exponent pair, so intermediate overflow cannot occur
+    regardless of pivot order; the final value is reassembled with
+    :func:`math.ldexp` and an overflowing determinant raises
+    :class:`EigenError`.
     """
     n = _require_square(a, "det")
+    eps = _pivot_tolerance(a._data)
     m = [row[:] for row in a._data]
-    result = 1.0
+    sign = 1.0
+    mantissa = 1.0
+    exponent = 0
     for col in range(n):
         pivot = max(range(col, n), key=lambda r: abs(m[r][col]))
-        if abs(m[pivot][col]) <= PIVOT_TOL:
+        if abs(m[pivot][col]) <= eps:
             return 0.0
         if pivot != col:
             m[col], m[pivot] = m[pivot], m[col]
-            result = -result
+            sign = -sign
         piv = m[col][col]
-        result *= piv
+        if not math.isfinite(piv):
+            raise EigenError("numeric result is not finite (overflow)")
+        # Accumulate piv into (mantissa, exponent): piv = pm * 2**pe.
+        pm, pe = math.frexp(piv)
+        mantissa *= pm
+        exponent += pe
+        # Renormalise mantissa to [0.5, 1) in magnitude so the product
+        # stays well away from overflow/underflow at every step.
+        mantissa, me = math.frexp(mantissa)
+        exponent += me
         for row in range(col + 1, n):
             factor = m[row][col] / piv
             if factor == 0.0:
                 continue
             for j in range(col, n):
                 m[row][j] -= factor * m[col][j]
-    return result
+    if not math.isfinite(mantissa):
+        raise EigenError("numeric result is not finite (overflow)")
+    try:
+        return math.ldexp(sign * mantissa, exponent)
+    except OverflowError as exc:
+        raise EigenError("numeric result is not finite (overflow)") from exc
 
 
 def det(a: Matrix) -> float:
@@ -452,20 +506,30 @@ def det(a: Matrix) -> float:
 
 
 def inverse(a: Matrix) -> Matrix:
-    """Inverse via Gauss-Jordan with partial pivoting (pivot tol 1e-12)."""
+    """Inverse via Gauss-Jordan with partial pivoting.
+
+    A pivot whose magnitude is at most ``1e-12 * max|a_ij|`` (relative
+    to the largest entry of the input) is treated as zero, so a
+    well-scaled tiny matrix such as ``[[1e-13]]`` still inverts.  The
+    entire augmented matrix is checked for non-finite values after
+    every normalisation/elimination step; intermediate overflow
+    raises :class:`EigenError` rather than silently propagating.
+    """
     n = _require_square(a, "inverse")
+    eps = _pivot_tolerance(a._data)
     aug = [
         list(a._data[i]) + [1.0 if i == j else 0.0 for j in range(n)]
         for i in range(n)
     ]
     for col in range(n):
         pivot = max(range(col, n), key=lambda r: abs(aug[r][col]))
-        if abs(aug[pivot][col]) <= PIVOT_TOL:
+        if abs(aug[pivot][col]) <= eps:
             raise EigenError("singular matrix: no inverse exists")
         if pivot != col:
             aug[col], aug[pivot] = aug[pivot], aug[col]
         piv = aug[col][col]
         aug[col] = [v / piv for v in aug[col]]
+        _require_finite_augmented(aug)
         for row in range(n):
             if row == col:
                 continue
@@ -475,6 +539,7 @@ def inverse(a: Matrix) -> Matrix:
             aug[row] = [
                 v - factor * pv for v, pv in zip(aug[row], aug[col])
             ]
+            _require_finite_augmented(aug)
     return Matrix([row[n:] for row in aug])
 
 
@@ -492,9 +557,9 @@ def _parse_entry(text: str) -> float:
     if not token:
         raise EigenError("empty entry in matrix literal")
     try:
-        return _to_float(float(token), f"entry {token!r} in matrix literal")
+        return _to_float(float(token), "entry in matrix literal")
     except (ValueError, OverflowError) as exc:
-        raise EigenError(f"bad number {token!r} in matrix literal") from exc
+        raise EigenError("bad number in matrix literal") from exc
 
 
 _NUMBER_TOKEN = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
