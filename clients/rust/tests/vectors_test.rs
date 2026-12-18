@@ -169,5 +169,5 @@ fn shared_vectors() {
         }
     }
 
-    assert_eq!(count, 24, "expected 24 cases in vectors.txt, ran {}", count);
+    assert_eq!(count, 30, "expected 30 cases in vectors.txt, ran {}", count);
 }

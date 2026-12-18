@@ -89,8 +89,8 @@ defmodule EigenTest do
   @vectors_path Path.expand("../../../tests/vectors.txt", __DIR__)
   @cases EigenVectorParser.parse_file(@vectors_path)
 
-  test "vector file contains all 24 cases" do
-    assert length(@cases) == 24
+  test "vector file contains all 30 cases" do
+    assert length(@cases) == 30
   end
 
   for test_case <- @cases do

@@ -243,3 +243,56 @@ a 2 2
 1 2
 2 4
 end
+
+# --- Scale-aware singularity policy (eps = 1e-12 * max|entry|) ---
+# These cases pin the contract: tiny-but-well-scaled matrices invert,
+# scaled-up singular matrices are rejected, badly scaled diagonals
+# invert (every pivot is large relative to its own column scale),
+# and det sign tracks row swaps.
+
+case det_row_swap det ok
+a 2 2
+0 1
+1 0
+expect 1 1
+-1
+end
+
+case det_tiny_1x1 det ok
+a 1 1
+1e-13
+expect 1 1
+1e-13
+end
+
+case inverse_tiny_1x1 inverse ok tol=1e2
+a 1 1
+1e-13
+expect 1 1
+10000000000000
+end
+
+case det_scaled_singular det ok
+a 2 2
+1000000 2000000
+2000000 4000000
+expect 1 1
+0
+end
+
+case inverse_scaled_singular inverse error
+a 2 2
+1000000 2000000
+2000000 4000000
+end
+
+case inverse_badly_scaled_diag inverse ok tol=1e-6
+a 3 3
+1 0 0
+0 0.000001 0
+0 0 0.0000001
+expect 3 3
+1 0 0
+0 1000000 0
+0 0 10000000
+end

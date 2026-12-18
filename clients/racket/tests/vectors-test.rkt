@@ -1,6 +1,6 @@
 #lang racket
 
-;; Runs the shared vectors in ../../../tests/vectors.txt (24 cases)
+;; Runs the shared vectors in ../../../tests/vectors.txt (30 cases)
 ;; against eigen.rkt, plus literal round-trip and ragged-rejection
 ;; tests. Run with: raco test clients/racket/tests
 
@@ -121,7 +121,7 @@
       (check-within av ev tol
                     (format "~a: entry (~a,~a)" who i j)))))
 
-(check-equal? (length cases) 24 "shared vectors should contain 24 cases")
+(check-equal? (length cases) 30 "shared vectors should contain 30 cases")
 
 (for ([c (in-list cases)])
   (define who (vec-case-name c))

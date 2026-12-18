@@ -15,7 +15,10 @@ Every implementation agrees on:
   drives every language's test suite (happy paths *and* error cases: dimension
   mismatch, non-square, singular). Singularity is judged **scale-aware** everywhere:
   a pivot at or below `1e-12 × max|entry|` counts as zero, so `[1e-13]` inverts
-  correctly while scaled-up singular matrices are still rejected
+  correctly while scaled-up singular matrices are still rejected. That threshold
+  is a scale check, not a conditioning measure: near-singular matrices (e.g.
+  `[[1,1],[1,1+1e-10]]`) invert without complaint but with noisy results — don't
+  trust Eigen with ill-conditioned problems
 
 ## The languages
 
