@@ -1,6 +1,25 @@
 use std::fmt;
 
+/// Relative pivot tolerance factor for singularity checks in [`det`] and
+/// [`inverse`].
+///
+/// The check is scale-aware: a pivot is treated as singular when
+/// `pivot_abs <= PIVOT_TOLERANCE * max|a_ij|`, where `max|a_ij|` is the
+/// largest absolute entry of the input matrix (see `pivot_epsilon`).
+/// This is *not* an absolute threshold, so a well-scaled tiny matrix such
+/// as `[[1e-13]]` is not singular, while a large-magnitude singular matrix
+/// is still detected.
 pub const PIVOT_TOLERANCE: f64 = 1e-12;
+
+/// Scale-aware singularity threshold for `m`:
+/// `eps = PIVOT_TOLERANCE * max|a_ij|` over the input matrix.
+///
+/// For the all-zero matrix `max|a_ij| == 0`, hence `eps == 0`, and the
+/// subsequent `pivot <= eps` check (`0 <= 0`) still reports singularity.
+fn pivot_epsilon(m: &Matrix) -> f64 {
+    let max_abs = m.data.iter().fold(0.0f64, |acc, &v| acc.max(v.abs()));
+    PIVOT_TOLERANCE * max_abs
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Matrix {
@@ -210,6 +229,12 @@ pub fn transpose(m: &Matrix) -> Result<Matrix> {
     Matrix::new(m.cols, m.rows, data)
 }
 
+/// Determinant via Gaussian elimination with partial pivoting.
+///
+/// Singularity uses a scale-aware threshold: with
+/// `eps = PIVOT_TOLERANCE * max|a_ij|` over the input matrix
+/// (`eps = 0` for the all-zero matrix), a pivot with `pivot_abs <= eps`
+/// makes the determinant `0.0` rather than erroring.
 pub fn det(m: &Matrix) -> Result<f64> {
     if m.rows != m.cols {
         return Err(EigenError::NonSquare);
@@ -217,6 +242,7 @@ pub fn det(m: &Matrix) -> Result<f64> {
     let n = m.rows;
     let mut a = m.data.clone();
     let mut result = 1.0f64;
+    let eps = pivot_epsilon(m);
 
     for col in 0..n {
         // Partial pivoting: find row with largest absolute value in this column.
@@ -229,7 +255,7 @@ pub fn det(m: &Matrix) -> Result<f64> {
                 pivot_row = r;
             }
         }
-        if pivot_abs <= PIVOT_TOLERANCE {
+        if pivot_abs <= eps {
             return Ok(0.0);
         }
         if pivot_row != col {
@@ -254,10 +280,18 @@ pub fn det(m: &Matrix) -> Result<f64> {
     Ok(result)
 }
 
+/// Inverse via Gauss-Jordan elimination with partial pivoting.
+///
+/// Singularity uses a scale-aware threshold: with
+/// `eps = PIVOT_TOLERANCE * max|a_ij|` over the input matrix
+/// (`eps = 0` for the all-zero matrix, computed before augmentation so
+/// the identity block does not affect the scale), a pivot with
+/// `pivot_abs <= eps` yields `Err(EigenError::Singular)`.
 pub fn inverse(m: &Matrix) -> Result<Matrix> {
     if m.rows != m.cols {
         return Err(EigenError::NonSquare);
     }
+    let eps = pivot_epsilon(m);
     let n = m.rows;
     // Build augmented matrix [m | I], width 2n.
     let width = n
@@ -284,7 +318,7 @@ pub fn inverse(m: &Matrix) -> Result<Matrix> {
                 pivot_row = r;
             }
         }
-        if pivot_abs <= PIVOT_TOLERANCE {
+        if pivot_abs <= eps {
             return Err(EigenError::Singular);
         }
         if pivot_row != col {
@@ -508,6 +542,42 @@ mod tests {
             Matrix::from_rows(&[&[1.0, 2.0], &[2.0, 4.0]]).unwrap();
         assert_eq!(inverse(&sing), Err(EigenError::Singular));
         assert_eq!(det(&sing), Ok(0.0));
+    }
+
+    #[test]
+    fn det_tiny_entry_not_singular() {
+        // Scale-aware: eps = 1e-12 * 1e-13 = 1e-25 < pivot 1e-13.
+        // (The old absolute 1e-12 threshold would wrongly return 0.0.)
+        let m = Matrix::from_rows(&[&[1e-13]]).unwrap();
+        assert_eq!(det(&m), Ok(1e-13));
+    }
+
+    #[test]
+    fn inverse_tiny_entry_not_singular() {
+        let m = Matrix::from_rows(&[&[1e-13]]).unwrap();
+        let inv = inverse(&m).expect("tiny-but-well-scaled inverse should succeed");
+        let expected = Matrix::from_rows(&[&[1e13]]).unwrap();
+        assert_eq!(inv.data(), expected.data());
+    }
+
+    #[test]
+    fn scaled_singular_is_singular() {
+        // Exactly singular at large scale: eps = 1e-12 * 4e13 = 40.
+        let m =
+            Matrix::from_rows(&[&[1e13, 2e13], &[2e13, 4e13]]).unwrap();
+        assert_eq!(inverse(&m), Err(EigenError::Singular));
+        assert_eq!(det(&m), Ok(0.0));
+    }
+
+    #[test]
+    fn zero_matrix_is_singular() {
+        // All-zero: max|a_ij| = 0, so eps = 0, and pivot 0 <= 0.
+        let one = Matrix::from_rows(&[&[0.0]]).unwrap();
+        assert_eq!(inverse(&one), Err(EigenError::Singular));
+        assert_eq!(det(&one), Ok(0.0));
+        let two = Matrix::from_rows(&[&[0.0, 0.0], &[0.0, 0.0]]).unwrap();
+        assert_eq!(inverse(&two), Err(EigenError::Singular));
+        assert_eq!(det(&two), Ok(0.0));
     }
 
     #[test]
