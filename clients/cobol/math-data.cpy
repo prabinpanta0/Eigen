@@ -44,7 +44,7 @@
            01  WS-FMT-STR                PIC X(1024).
            01  WS-FMT-OUT                PIC X(2048).
            01  WS-FMT-NUM                PIC X(64).
-           01  WS-FMT-EDIT               PIC --------------9.999999999999999999.
+           01  WS-FMT-EDIT               PIC ------------------------------9.999999999999999999.
            01  WS-IDX-I                  PIC 9(4) COMP.
            01  WS-IDX-J                  PIC 9(4) COMP.
            01  WS-IDX-K                  PIC 9(4) COMP.
