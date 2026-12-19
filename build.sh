@@ -326,6 +326,14 @@ run_tests() {
         info "swipl not found; skipping Prolog tests (try: nix develop)."
     fi
 
+    log "Running R tests..."
+    if have Rscript; then
+        Rscript "${repo_root}/clients/r/tests/vectors_test.R" \
+            "${repo_root}/tests/vectors.txt"
+    else
+        info "Rscript not found; skipping R tests (try: nix develop)."
+    fi
+
     log "Running BQN tests..."
     if have bqn; then
         local bqn_main="${build_dir}/eigen-bqn-main.bqn"

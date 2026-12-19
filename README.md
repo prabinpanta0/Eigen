@@ -110,6 +110,7 @@ is mostly noise. This is a toy — don't trust it with ill-conditioned problems.
 | `clients/fortran/` | Fortran   | Modern free-form F2008, `ieee_arithmetic`, status codes like the C engine                      |
 | `clients/odin/`    | Odin      | Single-package library + CLI + `odin test` suites, `[][]f64` matrices                          |
 | `clients/j/`       | J         | APL's ASCII cousin: own pivoted elimination, concatenated script                               |
+| `clients/r/`       | R         | Native matrices, base-R loops for pivoted elimination (not `det()`/`solve()`)                  |
 | `clients/prolog/`  | Prolog    | Logic style: singular inverse is a failed query (thrown `eigen_error(_)`)                      |
 
 ## Quick start (Nix, recommended)
@@ -122,7 +123,7 @@ fetch, builds and checks run offline in the sandbox:
 
 ```bash
 nix develop          # shell with C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN / Fortran / Odin / J / Prolog
-nix flake check      # all 16 language suites vs tests/vectors.txt, in the sandbox
+nix flake check      # all 17 language suites vs tests/vectors.txt, in the sandbox
 nix build .#eigen-java   # or eigen-go, eigen-rust, eigen-python, engine
 nix run .#eigen-go -- mul "1,2;3,4" "5,6;7,8"
 ```
