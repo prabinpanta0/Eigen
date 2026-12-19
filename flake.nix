@@ -44,6 +44,7 @@
         eigen-java = stdenv.mkDerivation {
           pname = "eigen-java";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.jdk25 ];
           buildPhase = ''
@@ -80,6 +81,7 @@
         eigen-go = stdenv.mkDerivation {
           pname = "eigen-go";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.go ];
           dontAutoPatchelf = true;
@@ -102,6 +104,7 @@
         eigen-rust = stdenv.mkDerivation {
           pname = "eigen-rust";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = with pkgs; [ cargo rustc ];
           dontAutoPatchelf = true;
@@ -124,6 +127,7 @@
         eigen-python = stdenv.mkDerivation {
           pname = "eigen-python";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.python3 ];
           installPhase = ''
@@ -156,6 +160,7 @@
         eigen-lua = stdenv.mkDerivation {
           pname = "eigen-lua";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.lua5_4 ];
           installPhase = ''
@@ -174,6 +179,7 @@
         eigen-racket = stdenv.mkDerivation {
           pname = "eigen-racket";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.racket ];
           installPhase = ''
@@ -192,6 +198,7 @@
         eigen-erlang = stdenv.mkDerivation {
           pname = "eigen-erlang";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.erlang ];
           buildPhase = ''
@@ -218,6 +225,7 @@
         eigen-elixir = stdenv.mkDerivation {
           pname = "eigen-elixir";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.elixir ];
           buildPhase = ''
@@ -244,6 +252,7 @@
         eigen-julia = stdenv.mkDerivation {
           pname = "eigen-julia";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           installPhase = ''
             runHook preInstall
@@ -261,6 +270,7 @@
         eigen-apl = stdenv.mkDerivation {
           pname = "eigen-apl";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           installPhase = ''
             runHook preInstall
@@ -278,6 +288,7 @@
         eigen-fortran = stdenv.mkDerivation {
           pname = "eigen-fortran";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.gfortran ];
           buildPhase = ''
@@ -295,6 +306,7 @@
         eigen-odin = stdenv.mkDerivation {
           pname = "eigen-odin";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           nativeBuildInputs = [ pkgs.odin ];
           buildPhase = ''
@@ -313,6 +325,7 @@
         eigen-j = stdenv.mkDerivation {
           pname = "eigen-j";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           installPhase = ''
             runHook preInstall
@@ -331,6 +344,7 @@
         eigen-bqn = stdenv.mkDerivation {
           pname = "eigen-bqn";
           version = "0.1.0";
+          meta.mainProgram = "eigen";
           src = self;
           installPhase = ''
             runHook preInstall

@@ -11,17 +11,83 @@ Originally a Java/C++ team project; the team moved on, so this is now a solo pro
 and a weird little library of one idea expressed many ways: parse a matrix, do
 `add / sub / mul / scale / transpose / det / inverse`, print the result.
 
-Every implementation agrees on:
+## The shared contract
 
-- the **CLI literal format**: matrices look like `"1,2;3,4"` (rows by `;`, entries by `,`)
-- the **shared test vectors** in [`tests/vectors.txt`](tests/vectors.txt) — one file
-  drives every language's test suite (happy paths _and_ error cases: dimension
-  mismatch, non-square, singular). Singularity is judged **scale-aware** everywhere:
-  a pivot at or below `1e-12 × max|entry|` counts as zero, so `[1e-13]` inverts
-  correctly while scaled-up singular matrices are still rejected. That threshold
-  is a scale check, not a conditioning measure: near-singular matrices (e.g.
-  `[[1,1],[1,1+1e-10]]`) invert without complaint but with noisy results — don't
-  trust Eigen with ill-conditioned problems
+"Agrees" here means something precise: every client is tested against the same
+file, [`tests/vectors.txt`](tests/vectors.txt) (30 cases), and the CLIs all speak
+the same literal format. On those terms — and only those terms — the clients agree:
+
+- **Accepted inputs.** CLI matrices are `"1,2;3,4"`: positive-sized grids of
+  finite decimal numbers (plain or scientific notation), rows separated by `;`,
+  entries by `,`. Ragged rows, empty entries, and non-finite values (`NaN`,
+  `inf`, overflowing literals) are rejected by every client. The Python REPL
+  additionally accepts `[[1,2],[3,4]]` literals and full expressions.
+- **Output formatting.** CLIs print the same literal format back (integral
+  values without a decimal point, ASCII `-`, determinant as a bare number).
+  Byte-for-byte formatting is *not* identical across languages (exponent
+  spellings like `1e13` vs `10000000000000` differ); outputs are numerically
+  equivalent, and the test suites parse and compare numerically rather than
+  comparing strings.
+- **Floating-point tolerance.** All arithmetic is IEEE double (Racket may use
+  exact rationals internally, compared inexactly). Vector cases carry a
+  per-case tolerance (default `1e-9` absolute); a result passes when every
+  entry is within tolerance and no entry is NaN. Extreme overflow behaviour
+  differs (e.g. Python's `det` raises on overflow, others may return `inf`) —
+  the vectors deliberately don't cover overflow.
+- **Error behaviour.** Dimension mismatch, non-square `det`/`inverse`, and
+  singular `inverse` are errors in every client — as an exception, an
+  `{error, _}` tuple, a status code, a thrown domain error, or a failed query,
+  depending on the language. At the CLI this always looks the same: a message
+  on stderr and a non-zero exit (1 for errors, 2 for usage). The exact message
+  text differs per language; only error-vs-success is contractual.
+- **Singularity policy.** Judged scale-aware everywhere: a pivot at or below
+  `1e-12 × max|entry|` of the input counts as zero. See
+  [Numerics and limitations](#numerics-and-limitations).
+
+## Try it
+
+Fastest route in: the **Python REPL** (no build step, expressions supported):
+
+```console
+$ ./run.sh
+eigen> A=[[1,2],[3,4]]
+1 2
+3 4
+eigen> B=[[5,6],[7,8]]
+5 6
+7 8
+eigen> A*B
+19 22
+43 50
+eigen> det(A)
+-2
+eigen> inv(A)
+-1.9999999999999996 0.9999999999999998
+1.4999999999999998 -0.49999999999999994
+eigen> oops
+error: undefined variable 'oops'
+```
+
+Prefer a standalone binary? `nix run .#eigen-go -- mul "1,2;3,4" "5,6;7,8"`
+(or `eigen-rust`, `eigen-odin`, `eigen-fortran`, …). The Java app
+(`nix run .#eigen-java`) is the original flagship frontend over the C++ engine.
+
+## Numerics and limitations
+
+The singularity threshold is a **scale check, not a conditioning measure**:
+`eps = 1e-12 × max|a_ij|` over the *input* matrix. Two consequences worth
+knowing, both pinned by cases in `tests/vectors.txt`:
+
+- `diag(1, 1e-6, 1e-7)` inverts fine — every pivot is large relative to the
+  largest entry (`1`), even though `det = 1e-13` is tiny in absolute terms.
+  A determinant-magnitude check would wrongly reject it.
+- `[[1000000,2000000],[2000000,4000000]]` is rejected as singular even though
+  its entries are huge — after eliminating the first row its remaining pivot
+  is ~0 relative to the entry scale.
+
+What the threshold does *not* do is measure conditioning: a near-singular
+matrix like `[[1,1],[1,1+1e-10]]` passes the check and inverts, but the result
+is mostly noise. This is a toy — don't trust it with ill-conditioned problems.
 
 </div>
 
@@ -47,7 +113,11 @@ Every implementation agrees on:
 
 ## Quick start (Nix, recommended)
 
-Everything — all toolchains — comes from the flake. No global installs needed:
+Everything — all toolchains — comes from the flake, so no per-language installs
+are needed. You do need Nix itself (with flakes enabled), and a network
+connection the first time: the flake downloads each toolchain from the binary
+cache on first use (several hundred MB across all of them). After that first
+fetch, builds and checks run offline in the sandbox:
 
 ```bash
 nix develop          # shell with C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN / Fortran / Odin / J
@@ -58,8 +128,15 @@ nix run .#eigen-go -- mul "1,2;3,4" "5,6;7,8"
 
 ## Without Nix
 
-You need: a C++23 compiler, JDK 25 + Maven, Python 3, Go, Rust (whatever you
-plan to run — each client is independent):
+Without Nix you install whatever you plan to run — each client is independent
+(C++23 compiler + CMake for the engine, JDK 25 + Maven for the Java app, and
+one toolchain per other client). Note what `build.sh` actually does:
+
+- **Builds** only two things: the C++ engine (`engine/build/lib/`) and the
+  Java app (`app/target/`). Other clients are script-based or built on demand
+  by `run.sh`.
+- **Tests** every suite whose toolchain is installed (skipping the rest with a
+  note). Inside `nix develop` all toolchains are present, so `--test` runs all 15.
 
 ```bash
 ./build.sh            # C++ engine, then the Java app
@@ -79,6 +156,24 @@ tests/vectors.txt  the shared contract every implementation is tested against
 flake.nix          packages + per-language checks + dev shell for all of the above
 build.sh / run.sh  toolchain-agnostic build/test/run entry points
 ```
+
+How the pieces fit:
+
+```
+tests/vectors.txt ──► every client's test runner (30 shared cases)
+        │
+        ├─► engine/ (C++ libmatcalc) ──FFM──► app/ (Java CLI) ──► eigen-java
+        ├─► clients/python ──► REPL / CLI          clients/go ──► eigen-go
+        ├─► clients/rust   ──► eigen-rust          clients/odin ──► eigen-odin
+        └─► … (lua, racket, erlang, elixir, julia, apl, bqn, fortran, j)
+flake.nix packages/checks/devShell wrap all of the above;
+build.sh / run.sh are the no-Nix entry points.
+```
+
+Adding a language: implement the seven ops under the contract above, wire a
+test runner to `tests/vectors.txt`, add a flake package + check, a `build.sh`
+test section, and a README table row. [CONTRIBUTING.md](CONTRIBUTING.md) has
+the details.
 
 ## Contributing
 
