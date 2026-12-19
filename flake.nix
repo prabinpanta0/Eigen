@@ -376,6 +376,24 @@
           meta.mainProgram = "eigen";
         };
 
+        eigen-octave = stdenv.mkDerivation {
+          pname = "eigen-octave";
+          version = "0.1.0";
+          src = self;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/octave $out/bin
+            cp clients/octave/*.m $out/share/octave/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.octave}/bin/octave --no-gui --quiet $out/share/octave/main.m "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+          meta.mainProgram = "eigen";
+        };
+
         # BQN ships as one concatenated script (eigen.bqn ++ main.bqn).
         eigen-bqn = stdenv.mkDerivation {
           pname = "eigen-bqn";
@@ -399,7 +417,7 @@
         packages = {
           inherit engine eigen-java eigen-go eigen-rust eigen-python
             eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
-            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j eigen-prolog eigen-r;
+            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j eigen-prolog eigen-r eigen-octave;
           eigen = eigen-java;
           default = eigen-java;
         };
@@ -688,6 +706,21 @@
             '';
           };
 
+          octave-vectors = stdenv.mkDerivation {
+            name = "eigen-octave-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.octave ];
+            buildPhase = ''
+              runHook preBuild
+              octave --no-gui --quiet clients/octave/tests/vectors_test.m "$PWD/tests/vectors.txt"
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/octave-vectors-ok
+            '';
+          };
+
           bqn-vectors = stdenv.mkDerivation {
             name = "eigen-bqn-vectors";
             src = self;
@@ -713,7 +746,7 @@
             cargo rustc
             go
             python3
-            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j swi-prolog R
+            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j swi-prolog R octave
           ];
           shellHook = ''
             echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"

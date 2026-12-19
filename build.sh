@@ -334,6 +334,14 @@ run_tests() {
         info "Rscript not found; skipping R tests (try: nix develop)."
     fi
 
+    log "Running Octave tests..."
+    if have octave; then
+        octave --no-gui --quiet "${repo_root}/clients/octave/tests/vectors_test.m" \
+            "${repo_root}/tests/vectors.txt"
+    else
+        info "octave not found; skipping Octave tests (try: nix develop)."
+    fi
+
     log "Running BQN tests..."
     if have bqn; then
         local bqn_main="${build_dir}/eigen-bqn-main.bqn"
