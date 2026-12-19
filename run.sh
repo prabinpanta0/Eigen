@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run.sh - start an Eigen client.
+# run.sh - start an Eigen client. Now with 100% more chaos.
 #
 # Usage:
 #   ./run.sh                Python expression REPL (default; no build needed)
@@ -8,16 +8,53 @@
 #   ./run.sh rust <args...> Rust CLI, same interface as Go
 #   ./run.sh java <args...> Java CLI over the C++ engine (runs ./build.sh
 #                           first if the native library is missing)
+#   ./run.sh <lang> ...     any other client by name (lua, racket, erlang,
+#                           elixir, julia, apl, bqn, fortran, odin, j,
+#                           prolog, r, octave, cobol) via `nix run`
+#   ./run.sh random <op> <args...>   language roulette: pick one at random
+#   ./run.sh --fortune      a random matrix proverb, in a random voice
 #
 # Everything is available without installing toolchains via Nix:
 #   nix develop   (or: nix run .#eigen-go, nix run .#eigen-rust, ...)
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+die() { echo "Error: $*" >&2; exit 1; }
+
+ALL_LANGS=(python go rust java lua racket erlang elixir julia apl bqn
+           fortran odin j prolog r octave cobol)
+
+fortune() {
+    local entries=(
+        "PERFORM UNTIL SUCCESSFUL. — COBOL"
+        "false. — Prolog, on being asked for an inverse that does not exist"
+        "let it crash. — Erlang, supervising your matrix"
+        "¯2 is just 2 with commitment. — APL"
+        "There is no spoon, only the stack. — Forth (future tenant)"
+        "A matrix is a list of lists is a list of lists... — Python, at 3am"
+        "Pivot early, pivot often. — every Gaussian elimination proverb"
+        "If it compiles, it converges. — Rust, probably"
+        "SHOW ME THE PIVOT. — the C++ engine, 2003"
+        "In space, no one can hear your determinant. — Fortran, on the Moon"
+        "Normalise your rows before they normalise you. — Gauss (attributed)"
+        "0.9999999999999999 is 1 with trust issues. — floating point, everywhere"
+    )
+    local pick=$((RANDOM % ${#entries[@]}))
+    echo "${entries[$pick]}"
+}
+
+if [ "${1:-}" = "--fortune" ]; then
+    fortune
+    exit 0
+fi
+
 lang="${1:-python}"
 [ $# -gt 0 ] && shift || true
 
-die() { echo "Error: $*" >&2; exit 1; }
+if [ "${lang}" = "random" ]; then
+    lang="${ALL_LANGS[$((RANDOM % ${#ALL_LANGS[@]}))]}"
+    echo "roulette picked: ${lang}" >&2
+fi
 
 case "${lang}" in
     python)
@@ -56,8 +93,14 @@ case "${lang}" in
         EIGEN_LIB="${lib}" exec java --enable-native-access=ALL-UNNAMED \
             -cp "${classes}" matcalc.Main "$@"
         ;;
+    lua|racket|erlang|elixir|julia|apl|bqn|fortran|odin|j|prolog|r|octave|cobol)
+        command -v nix >/dev/null 2>&1 || \
+            die "${lang} client needs Nix (try: nix develop) or its own toolchain"
+        cd "${repo_root}" && exec nix run ".#eigen-${lang}" -- "$@"
+        ;;
     *)
-        echo "usage: ./run.sh [python|go|rust|java] [args...]" >&2
+        echo "usage: ./run.sh [--fortune|random|<lang>] [args...]" >&2
+        echo "languages: ${ALL_LANGS[*]}" >&2
         exit 2
         ;;
 esac

@@ -552,7 +552,7 @@ format_number(Value) when is_float(Value) ->
 -spec format_error(atom() | string() | term()) -> string().
 format_error(dimension_mismatch) -> "dimension_mismatch: dimension mismatch";
 format_error(non_square) -> "non_square: matrix is not square";
-format_error(singular) -> "singular: matrix is singular";
+format_error(singular) -> "let it crash: singular matrix";
 format_error(ragged_literal) ->
     "ragged_literal: rows have different lengths";
 format_error(ragged_matrix) -> "ragged_matrix: rows have different lengths";

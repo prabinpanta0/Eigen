@@ -199,7 +199,8 @@
                    DISPLAY "error: dimension mismatch"
                        UPON SYSERR
                WHEN 3
-                   DISPLAY "error: singular matrix" UPON SYSERR
+                   DISPLAY "error: SINGULAR MATRIX. PLEASE CONTACT"
+                       " YOUR MAINFRAME ADMINISTRATOR" UPON SYSERR
                WHEN OTHER
                    DISPLAY "error: invalid argument" UPON SYSERR
            END-EVALUATE
