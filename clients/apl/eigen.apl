@@ -268,7 +268,7 @@ L1: →(60≥⍴rest)/lastline
  win←60↑rest
  seps←⍸win∈',;'
  →(0=⍴seps)/hardcut
- last←⊃⌽seps
+ last←seps[⍴seps]
  piece←last↑rest
  ⎕←piece
  rest←last↓rest
