@@ -306,6 +306,17 @@ run_tests() {
         info "odin not found; skipping Odin tests (try: nix develop)."
     fi
 
+    log "Running J tests..."
+    if have jconsole; then
+        local j_main="${build_dir}/eigen-j-main.ijs"
+        local j_test="${build_dir}/eigen-j-test.ijs"
+        cat "${repo_root}/clients/j/eigen.ijs" "${repo_root}/clients/j/main.ijs" > "${j_main}"
+        cat "${repo_root}/clients/j/eigen.ijs" "${repo_root}/clients/j/tests/vectors_test.ijs" > "${j_test}"
+        jconsole "${j_test}" "${j_main}" "${repo_root}/tests/vectors.txt"
+    else
+        info "jconsole not found; skipping J tests (try: nix develop)."
+    fi
+
     log "Running BQN tests..."
     if have bqn; then
         local bqn_main="${build_dir}/eigen-bqn-main.bqn"
