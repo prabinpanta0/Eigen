@@ -394,6 +394,24 @@
           meta.mainProgram = "eigen";
         };
 
+        eigen-cobol = stdenv.mkDerivation {
+          pname = "eigen-cobol";
+          version = "0.1.0";
+          src = self;
+          nativeBuildInputs = [ pkgs.gnucobol pkgs.gnucobol.bin ];
+          buildPhase = ''
+            runHook preBuild
+            cobc -x -free -I clients/cobol -o eigen-cobol-bin clients/cobol/main.cob
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 eigen-cobol-bin $out/bin/eigen
+            runHook postInstall
+          '';
+          meta.mainProgram = "eigen";
+        };
+
         # BQN ships as one concatenated script (eigen.bqn ++ main.bqn).
         eigen-bqn = stdenv.mkDerivation {
           pname = "eigen-bqn";
@@ -417,7 +435,7 @@
         packages = {
           inherit engine eigen-java eigen-go eigen-rust eigen-python
             eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
-            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j eigen-prolog eigen-r eigen-octave;
+            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j eigen-prolog eigen-r eigen-octave eigen-cobol;
           eigen = eigen-java;
           default = eigen-java;
         };
@@ -721,6 +739,22 @@
             '';
           };
 
+          cobol-vectors = stdenv.mkDerivation {
+            name = "eigen-cobol-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.gnucobol pkgs.gnucobol.bin ];
+            buildPhase = ''
+              runHook preBuild
+              cobc -x -free -I clients/cobol -o vectors_test clients/cobol/tests/vectors_test.cob
+              ./vectors_test "$PWD/tests/vectors.txt"
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/cobol-vectors-ok
+            '';
+          };
+
           bqn-vectors = stdenv.mkDerivation {
             name = "eigen-bqn-vectors";
             src = self;
@@ -746,7 +780,7 @@
             cargo rustc
             go
             python3
-            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j swi-prolog R octave
+            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j swi-prolog R octave gnucobol
           ];
           shellHook = ''
             echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"
