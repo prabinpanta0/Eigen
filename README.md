@@ -2,6 +2,11 @@
 
 <img align="right" width="400" height="400" alt="#創作 創作【ういつぐ】2018_09フォルダ3 - mikata1のイラスト - pixiv" src="https://github.com/user-attachments/assets/308ac862-4178-42b9-ab3f-b94037e5eae4" />
 
+![builds on my machine](https://img.shields.io/badge/builds-on%20my%20machine-brightgreen)
+![languages](https://img.shields.io/badge/languages-19-blue)
+![vibes](https://img.shields.io/badge/vibes-immaculate-yellow)
+![segfaults](https://img.shields.io/badge/segfaults-0%20(checked)-success)
+
 <div align="left">
 A terminal-based matrix calculator that grew into a **polyglot gathering**: the same
 matrix operations reimplemented in every language we found interesting — from the
@@ -93,27 +98,74 @@ is mostly noise. This is a toy — don't trust it with ill-conditioned problems.
 
 ## The languages
 
-| Directory          | Language  | Role / flavor                                                                                  |
-| ------------------ | --------- | ---------------------------------------------------------------------------------------------- |
-| `engine/`          | C++23     | The original core: shared library with a C ABI (no exceptions cross the boundary), CMake/CTest |
-| `app/`             | Java 25   | The original app: FFM (Project Panama) bindings calling the C++ engine directly — no JNI       |
-| `clients/python/`  | Python    | Expression evaluator + REPL (`A=[[1,2],[3,4]]`, `det(A*B)`) — the interactive one              |
-| `clients/go/`      | Go        | Stdlib-only CLI, single static binary                                                          |
-| `clients/rust/`    | Rust      | Zero-dependency CLI (`cargo test --offline` just works)                                        |
-| `clients/lua/`     | Lua 5.4   | Tiny scriptable core, no framework                                                             |
-| `clients/racket/`  | Racket    | List/vector-of-vectors, RackUnit tests                                                         |
-| `clients/erlang/`  | Erlang    | BEAM-native, `{error, _}` tuples instead of exceptions                                         |
-| `clients/elixir/`  | Elixir    | Struct-based `%Eigen{}`, ExUnit; `mix escript.build` makes an `eigen` binary                   |
-| `clients/julia/`   | Julia     | Native `Matrix{Float64}` + LinearAlgebra semantics                                             |
-| `clients/bqn/`     | BQN       | Array-language one-liners, just because (library+CLI concatenated into one script)             |
-| `clients/apl/`     | APL (GNU) | `×` for multiply, `⌹` for inverse, obviously                                                   |
-| `clients/fortran/` | Fortran   | Modern free-form F2008, `ieee_arithmetic`, status codes like the C engine                      |
-| `clients/odin/`    | Odin      | Single-package library + CLI + `odin test` suites, `[][]f64` matrices                          |
-| `clients/j/`       | J         | APL's ASCII cousin: own pivoted elimination, concatenated script                               |
-| `clients/r/`       | R         | Native matrices, base-R loops for pivoted elimination (not `det()`/`solve()`)                  |
-| `clients/octave/`  | Octave    | Native matrices, own elimination loops (not `det()`/`inv()`)                                   |
-| `clients/cobol/`   | COBOL     | GnuCOBOL free format, fixed 10×10 tables, shared copybooks for math                            |
-| `clients/prolog/`  | Prolog    | Logic style: singular inverse is a failed query (thrown `eigen_error(_)`)                      |
+| Directory          | Language  | Role / flavor                                                                                  | Suffering level (self-reported) |
+| ------------------ | --------- | ---------------------------------------------------------------------------------------------- | --- |
+| `engine/`          | C++23     | The original core: shared library with a C ABI (no exceptions cross the boundary), CMake/CTest | 3 — sane, until the ABI bites |
+| `app/`             | Java 25   | The original app: FFM (Project Panama) bindings calling the C++ engine directly — no JNI | 3 — FFM segments are zero-sized, apparently |
+| `clients/python/`  | Python    | Expression evaluator + REPL (`A=[[1,2],[3,4]]`, `det(A*B)`) — the interactive one | 1 — actually pleasant? |
+| `clients/go/`      | Go        | Stdlib-only CLI, single static binary | 1 — go vet approved |
+| `clients/rust/`    | Rust      | Zero-dependency CLI (`cargo test --offline` just works) | 0 — cargo test --offline just works |
+| `clients/lua/`     | Lua 5.4   | Tiny scriptable core, no framework | 2 — integer overflow wraps quietly |
+| `clients/racket/`  | Racket    | List/vector-of-vectors, RackUnit tests | 2 — define-runtime-path spelunking |
+| `clients/erlang/`  | Erlang    | BEAM-native, `{error, _}` tuples instead of exceptions | 3 — let it crash, then debug it |
+| `clients/elixir/`  | Elixir    | Struct-based `%Eigen{}`, ExUnit; `mix escript.build` makes an `eigen` binary | 2 — pivot boundary tests, twice |
+| `clients/julia/`   | Julia     | Native `Matrix{Float64}` + LinearAlgebra semantics | 3 — 2 s startup per invocation |
+| `clients/bqn/`     | BQN       | Array-language one-liners, just because (library+CLI concatenated into one script) | 5 — glyphs, roles, immediate blocks |
+| `clients/apl/`     | APL (GNU) | `×` for multiply, `⌹` for inverse, obviously | 5 — reading my own code |
+| `clients/fortran/` | Fortran   | Modern free-form F2008, `ieee_arithmetic`, status codes like the C engine | 3 — string lengths forever |
+| `clients/odin/`    | Odin      | Single-package library + CLI + `odin test` suites, `[][]f64` matrices | 1 — modern and chill |
+| `clients/j/`       | J         | APL's ASCII cousin: own pivoted elimination, concatenated script | 4 — the ¨ glyph is illegal, apparently |
+| `clients/r/`       | R         | Native matrices, base-R loops for pivoted elimination (not `det()`/`solve()`) | 2 — recycling rules everywhere |
+| `clients/octave/`  | Octave    | Native matrices, own elimination loops (not `det()`/`inv()`) | 2 — spaces in function calls matter |
+| `clients/cobol/`   | COBOL     | GnuCOBOL free format, fixed 10×10 tables, shared copybooks for math | 5 — two bugs were comments (perl ate the asterisks) |
+| `clients/prolog/`  | Prolog    | Logic style: singular inverse is a failed query (thrown `eigen_error(_)`) | 3 — false. (everything is false.) |
+
+### Tier list (self-reported, unstable)
+
+- **S-tier**: Rust, Odin, Go — fast, boring in the best way.
+- **A-tier**: Python (the REPL you will actually use), Fortran (boringly correct).
+- **B-tier**: Java (FFM excellence, JVM startup), Julia (great language, two seconds to say hello), Lua, R, Octave.
+- **C-tier**: Erlang, Elixir, Racket — fine languages, slow hellos.
+- **D-tier**: APL, BQN, J — brilliant ideas, hostile notation.
+- **F-tier**: COBOL (took the longest to debug; two of its bugs were comments a conversion script created) — and whatever broke today, until fixed.
+
+### Benchmarks & differential testing
+
+Two honesty tools live in `tools/`:
+
+- `python3 tools/differential.py` — runs the 30 shared vectors plus seeded
+  generated cases (singular constructions, badly-scaled diagonals,
+  swap-required matrices) through **every** client and compares against a
+  reference implementation (success/error class + numeric tolerance).
+  Latest full run: **54 cases × 18 clients, 0 disagreements.**
+- `python3 tools/benchmark.py` — times inverting a fixed 6×6 matrix
+  50 times per client via the CLI (process startup included, so this mostly
+  ranks startup, not math). Measured here (2026-12-19, this machine):
+
+| Rank | Client | Total (50 runs) | Per run |
+|-----:|--------|----------------:|--------:|
+| 1 | rust | 0.03s | 0.7 ms |
+| 2 | odin | 0.04s | 0.7 ms |
+| 3 | go | 0.05s | 1.0 ms |
+| 4 | fortran | 0.05s | 1.0 ms |
+| 5 | cobol | 0.14s | 2.8 ms |
+| 6 | lua | 0.19s | 3.7 ms |
+| 7 | bqn | 0.29s | 5.7 ms |
+| 8 | prolog | 1.80s | 36.0 ms |
+| 9 | python | 2.20s | 44.0 ms |
+| 10 | apl | 3.46s | 69.3 ms |
+| 11 | j | 4.02s | 80.3 ms |
+| 12 | octave | 6.48s | 129.5 ms |
+| 13 | java | 7.75s | 154.9 ms |
+| 14 | erlang | 8.74s | 174.8 ms |
+| 15 | r | 10.75s | 215.0 ms |
+| 16 | elixir | 13.60s | 272.1 ms |
+| 17 | racket | 31.60s | 632.0 ms |
+| 18 | julia | 104.06s | 2081.2 ms |
+
+Yes, COBOL (2.8 ms) beats Java, BQN beats both APL and J, and Julia is last
+by 3× — that's startup cost, not arithmetic. Rerun it on your machine and
+prepare to argue.
 
 ## Quick start (Nix, recommended)
 
