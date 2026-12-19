@@ -215,7 +215,7 @@
             cp -r $TMPDIR/eigen-erlang-ebin $out/lib/erlang/ebin
             cat > $out/bin/eigen <<EOF
             #!${stdenv.shell}
-            exec ${pkgs.erlang}/bin/erl -noshell -pa $out/lib/erlang/ebin -s eigen_cli main -- "\$@"
+            exec ${pkgs.erlang}/bin/erl -noshell -pa $out/lib/erlang/ebin -s eigen_cli main -extra "\$@"
             EOF
             chmod +x $out/bin/eigen
             runHook postInstall

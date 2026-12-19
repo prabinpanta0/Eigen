@@ -22,6 +22,7 @@
 ⍝ In stdin mode the first erroring line aborts the run.
 
 ∇Main0;args;pos;argv;op;a;b;s;res;data;chunk;txt;lines;li;toks;t
+
  args←⎕ARG
  pos←args⍳⊂'--'
  argv←pos↓args
@@ -47,12 +48,12 @@ Lline: →(li>⍴lines)/done
  →go1
 hb1: b←ParseLiteral toks ElemAt 3
 go1: res←ApplyOp ((⊂t),(⊂a),(⊂b),⊂0)
- ⎕←Format res
+ PrintOut Format res
  →Lline
 sc1: s←NumTok toks ElemAt 2
  a←ParseLiteral toks ElemAt 3
  res←ApplyOp ((⊂t),(⊂a),(⊂⍬),⊂s)
- ⎕←Format res
+ PrintOut Format res
  →Lline
 ⍝ ---- argv mode ----
 argvMode: op←argv ElemAt 1
@@ -63,12 +64,12 @@ argvMode: op←argv ElemAt 1
  →go2
 hb2: b←ParseLiteral argv ElemAt 3
 go2: res←ApplyOp ((⊂op),(⊂a),(⊂b),⊂0)
- ⎕←Format res
+ PrintOut Format res
  →done
 sc2: s←NumTok argv ElemAt 2
  a←ParseLiteral argv ElemAt 3
  res←ApplyOp ((⊂op),(⊂a),(⊂⍬),⊂s)
- ⎕←Format res
+ PrintOut Format res
 done: ⍎')OFF'
 ∇
 

@@ -260,6 +260,25 @@ fin: R←1 1⍴(sign×d)
 ok: R←⌹m
 ∇
 
+∇PrintOut str;rest;win;seps;last;piece
+ ⍝ Print str without GNU APL's display wrapping splitting a number
+ ⍝ across lines: emit <=60-char chunks cut at ','/';' boundaries.
+ rest←str
+L1: →(60≥⍴rest)/lastline
+ win←60↑rest
+ seps←⍸win∈',;'
+ →(0=⍴seps)/hardcut
+ last←⊃⌽seps
+ piece←last↑rest
+ ⎕←piece
+ rest←last↓rest
+ →L1
+hardcut: ⎕←60↑rest
+ rest←60↓rest
+ →L1
+lastline: ⎕←rest
+∇
+
 ∇R←ApplyOp X;op;a;b;s
 ⍝ Dispatch helper shared by main.apl and tests/vectors_test.apl.
 ⍝ X is a nested vector:  (op A B scalar)

@@ -185,7 +185,7 @@ L1: →(idx>TOTAL)/fin
 nob: blit←'⍬'
 gocmd: q←'''' 
  sc←⍕scalar
- expr←'⎕←Format ApplyOp ((⊂',q,op,q,'),(⊂',alit,'),(⊂',blit,'),⊂',sc,')'
+ expr←'PrintOut Format ApplyOp ((⊂',q,op,q,'),(⊂',alit,'),(⊂',blit,'),⊂',sc,')'
  amp←⊃⎕UCS 38
  cmd←'(cat ',EPATH,'; echo "',expr,'"; echo ',q,')OFF',q,') | apl -s 2>',amp,'1'
  out←RunChild cmd
@@ -193,14 +193,12 @@ gocmd: q←''''
  lines←(⊃⎕UCS 10) SplitOn out
  →(status≡'error')/errcase
  →(threw)/fail
+ ⍝ Child output may be chunk-printed over several lines; rejoin.
  first←''
  li←1
 Lf: →(li>⍴lines)/havefirst
- t←lines ElemAt li
- →(0=⍴t)/nextf
- first←t
- →havefirst
-nextf: li←li+1
+ first←first,lines ElemAt li
+ li←li+1
  →Lf
 havefirst: got←ParseLiteral first
  shapeok←(⍴got)≡⍴EXP
