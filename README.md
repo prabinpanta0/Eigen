@@ -43,14 +43,15 @@ Every implementation agrees on:
 | `clients/apl/`     | APL (GNU) | `×` for multiply, `⌹` for inverse, obviously                                                   |
 | `clients/fortran/` | Fortran   | Modern free-form F2008, `ieee_arithmetic`, status codes like the C engine                      |
 | `clients/odin/`    | Odin      | Single-package library + CLI + `odin test` suites, `[][]f64` matrices                          |
+| `clients/j/`       | J         | APL's ASCII cousin: own pivoted elimination, concatenated script                               |
 
 ## Quick start (Nix, recommended)
 
 Everything — all toolchains — comes from the flake. No global installs needed:
 
 ```bash
-nix develop          # shell with C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN / Fortran / Odin
-nix flake check      # all 14 language suites vs tests/vectors.txt, in the sandbox
+nix develop          # shell with C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN / Fortran / Odin / J
+nix flake check      # all 15 language suites vs tests/vectors.txt, in the sandbox
 nix build .#eigen-java   # or eigen-go, eigen-rust, eigen-python, engine
 nix run .#eigen-go -- mul "1,2;3,4" "5,6;7,8"
 ```

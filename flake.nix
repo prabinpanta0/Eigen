@@ -309,6 +309,24 @@
           '';
         };
 
+        # J ships as one concatenated script (eigen.ijs ++ main.ijs).
+        eigen-j = stdenv.mkDerivation {
+          pname = "eigen-j";
+          version = "0.1.0";
+          src = self;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/j $out/bin
+            cat clients/j/eigen.ijs clients/j/main.ijs > $out/share/j/main.ijs
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.j}/bin/jconsole $out/share/j/main.ijs "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+        };
+
         # BQN ships as one concatenated script (eigen.bqn ++ main.bqn).
         eigen-bqn = stdenv.mkDerivation {
           pname = "eigen-bqn";
@@ -331,7 +349,7 @@
         packages = {
           inherit engine eigen-java eigen-go eigen-rust eigen-python
             eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
-            eigen-apl eigen-bqn eigen-fortran eigen-odin;
+            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j;
           eigen = eigen-java;
           default = eigen-java;
         };
@@ -572,6 +590,23 @@
             '';
           };
 
+          j-vectors = stdenv.mkDerivation {
+            name = "eigen-j-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.j ];
+            buildPhase = ''
+              runHook preBuild
+              cat clients/j/eigen.ijs clients/j/main.ijs > $TMPDIR/eigen-j-main.ijs
+              cat clients/j/eigen.ijs clients/j/tests/vectors_test.ijs > $TMPDIR/eigen-j-test.ijs
+              jconsole $TMPDIR/eigen-j-test.ijs $TMPDIR/eigen-j-main.ijs "$PWD/tests/vectors.txt"
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/j-vectors-ok
+            '';
+          };
+
           bqn-vectors = stdenv.mkDerivation {
             name = "eigen-bqn-vectors";
             src = self;
@@ -597,7 +632,7 @@
             cargo rustc
             go
             python3
-            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin
+            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j
           ];
           shellHook = ''
             echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"
