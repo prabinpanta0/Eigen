@@ -340,6 +340,24 @@
           '';
         };
 
+        eigen-prolog = stdenv.mkDerivation {
+          pname = "eigen-prolog";
+          version = "0.1.0";
+          src = self;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/prolog $out/bin
+            cp clients/prolog/eigen.pl clients/prolog/main.pl $out/share/prolog/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            printf '%s\n' "\$*" | exec ${pkgs.swi-prolog}/bin/swipl -q -s $out/share/prolog/eigen.pl -s $out/share/prolog/main.pl
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall
+          '';
+          meta.mainProgram = "eigen";
+        };
+
         # BQN ships as one concatenated script (eigen.bqn ++ main.bqn).
         eigen-bqn = stdenv.mkDerivation {
           pname = "eigen-bqn";
@@ -363,7 +381,7 @@
         packages = {
           inherit engine eigen-java eigen-go eigen-rust eigen-python
             eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
-            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j;
+            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j eigen-prolog;
           eigen = eigen-java;
           default = eigen-java;
         };
@@ -621,6 +639,22 @@
             '';
           };
 
+          prolog-vectors = stdenv.mkDerivation {
+            name = "eigen-prolog-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.swi-prolog ];
+            buildPhase = ''
+              runHook preBuild
+              EIGEN_VECTORS="$PWD/tests/vectors.txt" \
+                swipl -q -s clients/prolog/eigen.pl -s clients/prolog/tests/vectors_test.pl
+              runHook postBuild
+            '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/prolog-vectors-ok
+            '';
+          };
+
           bqn-vectors = stdenv.mkDerivation {
             name = "eigen-bqn-vectors";
             src = self;
@@ -646,7 +680,7 @@
             cargo rustc
             go
             python3
-            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j
+            lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j swi-prolog
           ];
           shellHook = ''
             echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"

@@ -317,6 +317,15 @@ run_tests() {
         info "jconsole not found; skipping J tests (try: nix develop)."
     fi
 
+    log "Running Prolog tests..."
+    if have swipl; then
+        EIGEN_VECTORS="${repo_root}/tests/vectors.txt" \
+            swipl -q -s "${repo_root}/clients/prolog/eigen.pl" \
+            -s "${repo_root}/clients/prolog/tests/vectors_test.pl"
+    else
+        info "swipl not found; skipping Prolog tests (try: nix develop)."
+    fi
+
     log "Running BQN tests..."
     if have bqn; then
         local bqn_main="${build_dir}/eigen-bqn-main.bqn"
