@@ -342,6 +342,16 @@ run_tests() {
         info "octave not found; skipping Octave tests (try: nix develop)."
     fi
 
+    log "Running COBOL tests..."
+    if have cobc; then
+        local cobol_test="${build_dir}/cobol-vectors-test"
+        cobc -x -free -I "${repo_root}/clients/cobol" -o "${cobol_test}" \
+            "${repo_root}/clients/cobol/tests/vectors_test.cob"
+        "${cobol_test}" "${repo_root}/tests/vectors.txt"
+    else
+        info "cobc not found; skipping COBOL tests (try: nix develop)."
+    fi
+
     log "Running BQN tests..."
     if have bqn; then
         local bqn_main="${build_dir}/eigen-bqn-main.bqn"
