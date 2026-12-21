@@ -16,10 +16,55 @@
 ⍝   stdin mode (no args after '--'):
 ⍝     one operation per line:  op a [b]      (scale: op scalar a)
 ⍝     prints one Format(result) line per input line; blank lines skipped.
-⍝ Errors (dimension mismatch, non-square, singular inverse, bad
-⍝ literals) throw DOMAIN ERROR, print the APL error to stderr and
-⍝ exit nonzero (2, from end-of-input after the uncaught error).
+⍝ Errors (dimension mismatch, non-square, singular inverse) are
+⍝ pre-validated in main.apl and reported as 'error: ...' on stderr
+⍝ with exit 1 (GNU APL has no usable error trap, so Fail does the
+⍝ work an uncaught DOMAIN ERROR used to do, but to contract).
+⍝ Malformed literals still throw DOMAIN ERROR (exit 2).
 ⍝ In stdin mode the first erroring line aborts the run.
+
+∇Fail msg
+⍝ Write msg to stderr and exit 1.
+ n←msg ⎕FIO[42] 2
+ ⍎')OFF 1'
+∇
+
+∇Validate X;op;a;b;s;d
+⍝ Contract pre-checks before ApplyOp. Expected errors (dimension
+⍝ mismatch, non-square det/inverse, singular inverse, unknown op)
+⍝ are detected here and reported via Fail; ApplyOp itself still
+⍝ Throws for the test harness, which needs DOMAIN ERROR.
+ op←X ElemAt 1
+ a←⊃X[2]
+ b←⊃X[3]
+ s←⊃X[4]
+ →(op≡'add')/vshape
+ →(op≡'sub')/vshape
+ →(op≡'mul')/vmul
+ →(op≡'scale')/vok
+ →(op≡'transpose')/vok
+ →(op≡'det')/vsq
+ →(op≡'inverse')/vinv
+ Fail 'error: unknown operation'
+ →0
+vshape: →((⍴a)≡⍴b)/vok
+ Fail 'error: dimension mismatch'
+ →0
+vmul: →((2⊃⍴a)=1⊃⍴b)/vok
+ Fail 'error: dimension mismatch'
+ →0
+vsq: →((1⊃⍴a)=(2⊃⍴a))/vok
+ Fail 'error: matrix must be square'
+ →0
+vinv: →((1⊃⍴a)=(2⊃⍴a))/vsing
+ Fail 'error: matrix must be square'
+ →0
+vsing: d←1⊃,Det a
+ →(d≠0)/vok
+ Fail 'error: singular matrix'
+ →0
+vok:
+∇
 
 ∇Main0;args;pos;argv;op;a;b;s;res;data;chunk;txt;lines;li;toks;t
 
@@ -47,11 +92,13 @@ Lline: →(li>⍴lines)/done
  →(3≤⍴toks)/hb1
  →go1
 hb1: b←ParseLiteral toks ElemAt 3
-go1: res←ApplyOp ((⊂t),(⊂a),(⊂b),⊂0)
+go1: Validate ((⊂t),(⊂a),(⊂b),⊂0)
+ res←ApplyOp ((⊂t),(⊂a),(⊂b),⊂0)
  PrintOut Format res
  →Lline
 sc1: s←NumTok toks ElemAt 2
  a←ParseLiteral toks ElemAt 3
+ Validate ((⊂t),(⊂a),(⊂⍬),⊂s)
  res←ApplyOp ((⊂t),(⊂a),(⊂⍬),⊂s)
  PrintOut Format res
  →Lline
@@ -63,11 +110,13 @@ argvMode: op←argv ElemAt 1
  →(3≤⍴argv)/hb2
  →go2
 hb2: b←ParseLiteral argv ElemAt 3
-go2: res←ApplyOp ((⊂op),(⊂a),(⊂b),⊂0)
+go2: Validate ((⊂op),(⊂a),(⊂b),⊂0)
+ res←ApplyOp ((⊂op),(⊂a),(⊂b),⊂0)
  PrintOut Format res
  →done
 sc2: s←NumTok argv ElemAt 2
  a←ParseLiteral argv ElemAt 3
+ Validate ((⊂op),(⊂a),(⊂⍬),⊂s)
  res←ApplyOp ((⊂op),(⊂a),(⊂⍬),⊂s)
  PrintOut Format res
 done: ⍎')OFF'

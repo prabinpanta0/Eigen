@@ -21,7 +21,8 @@ import sys
 CLIENTS = [
     "java", "go", "rust", "python", "lua", "racket", "erlang", "elixir",
     "julia", "apl", "bqn", "fortran", "odin", "j", "prolog", "r",
-    "octave", "cobol",
+    "octave", "cobol", "ruby", "perl", "php", "javascript", "guile", "tcl",
+    "awk", "sbcl", "clojure", "janet", "chicken", "zig",
 ]
 
 # ---------------- reference implementation ----------------
@@ -138,17 +139,22 @@ def build_clients(wanted):
     bins = {}
     for name in wanted:
         link = os.path.join(cache, f"eigen-{name}")
-        if not os.path.exists(os.path.join(link, "bin", "eigen")):
-            print(f"building eigen-{name} ...", file=sys.stderr)
-            subprocess.run(
-                ["nix", "build", f".#eigen-{name}", "-o", link],
-                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Always run nix build: it is a no-op when the derivation is
+        # unchanged, and it refreshes stale links after source edits.
+        subprocess.run(
+            ["nix", "build", f".#eigen-{name}", "-o", link],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         bins[name] = os.path.join(link, "bin", "eigen")
     return bins
 
 
 def run_client(name, binary, op, a, b, scalar):
-    """Returns (is_error, matrix_or_None)."""
+    """Returns (is_error, matrix_or_None, note).
+
+    note is "" for a clean run, otherwise a description of a contract
+    violation (timeout, non-contract exit, garbage output) that must be
+    reported as a disagreement regardless of the expected status.
+    """
     if name == "python":
         la, lb = bracket(a), bracket(b) if b else None
         expr = {
@@ -166,19 +172,25 @@ def run_client(name, binary, op, a, b, scalar):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
-        return True, None
+        return True, None, "timeout after 60s"
     if p.returncode != 0:
-        return True, None
+        # Contract: errors exit 1 with an "error:" line on stderr.
+        if p.returncode == 1 and "error:" in p.stderr:
+            return True, None, ""
+        return False, None, (f"non-contract failure: exit {p.returncode}, "
+                             "stderr lacks 'error:' (want exit 1 + error:)")
     # Parse stdout numbers: separators ';' ',' or whitespace/newlines.
     text = p.stdout.replace(";", " ").replace(",", " ")
     try:
         vals = [float(t) for t in text.split()]
     except ValueError:
-        return True, None
+        return False, None, f"exit 0 but unparseable stdout: {p.stdout!r:.80}"
+    if not vals:
+        return False, None, "exit 0 but empty stdout"
     if op == "det":
-        return False, vals if vals else None
+        return False, vals, ""
     # Shape from reference a (or computed result shape passed via a/b).
-    return False, vals
+    return False, vals, ""
 
 
 def reshape(vals, rows, cols):
@@ -271,16 +283,20 @@ def gen_cases(rng, count):
     ops = ["add", "sub", "mul", "scale", "transpose", "det", "inverse"]
     for idx in range(count):
         op = ops[idx % len(ops)]
-        style = rng.choice(["plain", "plain", "singular", "scaled", "diag", "swap"])
+        style = rng.choice(["plain", "plain", "singular", "scaled", "diag",
+                            "swap", "badshape"])
         if op in ("add", "sub"):
             r, c = rng.randint(1, 4), rng.randint(1, 4)
             a = rand_mat(r, c, style)
-            b = rand_mat(r, c, "plain")
+            # "badshape": b never matches a, so every client must error.
+            b = (rand_mat(r + 1, c, "plain") if style == "badshape"
+                 else rand_mat(r, c, "plain"))
             cases.append((f"rand{idx}_{op}", op, a, b, 0.0, 1e-9))
         elif op == "mul":
             r, k, c = rng.randint(1, 4), rng.randint(1, 4), rng.randint(1, 4)
             a = rand_mat(r, k, style)
-            b = rand_mat(k, c, "plain")
+            # inner dims differ when style is "badshape" -> dimension error.
+            b = rand_mat(k + 1 if style == "badshape" else k, c, "plain")
             cases.append((f"rand{idx}_{op}", op, a, b, 0.0, 1e-9))
         elif op == "scale":
             r, c = rng.randint(1, 4), rng.randint(1, 4)
@@ -292,7 +308,13 @@ def gen_cases(rng, count):
         else:  # det / inverse
             n = rng.randint(1, 4)
             st = style if style in ("singular", "scaled", "diag", "swap") else "plain"
-            cases.append((f"rand{idx}_{op}", op, rand_mat(n, n, st), None, 0.0, 1e-9))
+            if style == "badshape":
+                # rectangular input -> every client must error (non-square).
+                cases.append((f"rand{idx}_{op}", op, rand_mat(n, n + 1, st),
+                              None, 0.0, 1e-9))
+            else:
+                cases.append((f"rand{idx}_{op}", op, rand_mat(n, n, st),
+                              None, 0.0, 1e-9))
     return cases
 
 
@@ -321,9 +343,11 @@ def main():
             scale = max(1.0, max(abs(v) for row in ref for v in row))
             tol_eff = max(tol, 1e-6 * scale)
         for client in wanted:
-            is_err, vals = run_client(client, bins[client], op, a, b, scalar)
+            is_err, vals, note = run_client(client, bins[client], op, a, b, scalar)
             bad = None
-            if is_err == ref_ok:
+            if note:
+                bad = note
+            elif is_err == ref_ok:
                 bad = f"expected {'error' if not ref_ok else 'ok'}, got {'error' if is_err else 'ok'}"
             elif not is_err:
                 rr, rc = result_shape(op, a, b)
@@ -340,7 +364,6 @@ def main():
             if bad:
                 disagreements.append((name, client, bad))
                 per_client_fail[client] += 1
-        done = sum(1 for c in wanted if False)
     print()
     for client in wanted:
         print(f"{client:10s} failures: {per_client_fail[client]}")

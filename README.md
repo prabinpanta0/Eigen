@@ -3,7 +3,7 @@
 <img align="right" width="400" height="400" alt="#創作 創作【ういつぐ】2018_09フォルダ3 - mikata1のイラスト - pixiv" src="https://github.com/user-attachments/assets/308ac862-4178-42b9-ab3f-b94037e5eae4" />
 
 ![builds on my machine](https://img.shields.io/badge/builds-on%20my%20machine-brightgreen)
-![languages](https://img.shields.io/badge/languages-19-blue)
+![languages](https://img.shields.io/badge/languages-31-blue)
 ![vibes](https://img.shields.io/badge/vibes-immaculate-yellow)
 ![segfaults](https://img.shields.io/badge/segfaults-0%20(checked)-success)
 
@@ -119,14 +119,26 @@ is mostly noise. This is a toy — don't trust it with ill-conditioned problems.
 | `clients/octave/`  | Octave    | Native matrices, own elimination loops (not `det()`/`inv()`) | 2 — spaces in function calls matter |
 | `clients/cobol/`   | COBOL     | GnuCOBOL free format, fixed 10×10 tables, shared copybooks for math | 5 — two bugs were comments (perl ate the asterisks) |
 | `clients/prolog/`  | Prolog    | Logic style: singular inverse is a failed query (thrown `eigen_error(_)`) | 3 — false. (everything is false.) |
+| `clients/ruby/`    | Ruby      | `require_relative` and out of the way — the smoothest batch-1 arrival | 1 — it just ran |
+| `clients/perl/`    | Perl      | FindBin + sigils, one-liner heritage, no framework | 2 — `//` saves you, `$` reminds you why |
+| `clients/php/`     | PHP       | `__DIR__` requires, CLI-friendly, older than the repo's C++ engine | 1 — 2005 called, it still works |
+| `clients/javascript/` | JavaScript | Node + CommonJS, `__dirname` script-relative loading | 1 — no build step, no drama |
+| `clients/guile/`   | Guile     | Scheme with a script-dir prelude of our own making | 3 — I wrote `string-contains-char` by hand |
+| `clients/tcl/`     | Tcl       | Everything is a string, `expr{}` braces or it eats you | 3 — `format` shadowed itself |
+| `clients/awk/`     | Awk       | Flat-array matrix encoding, gawk only | 3 — two-dimensional life in one-dimensional space |
+| `clients/sbcl/`    | SBCL      | ANSI Common Lisp, `*load-pathname*` tricks, `~E` printing | 4 — your floats want to be `d` exponents |
+| `clients/clojure/` | Clojure   | EDN-shaped data, `load-file` for the lib, JVM startup | 2 — parentheses, but reasonable ones |
+| `clients/janet/`   | Janet     | Lisper with `(label)`/`(break)` control flow, no stdlib split | 3 — `(return)` escapes the `try`, apparently |
+| `clients/chicken/` | Chicken   | Scheme that ships as concatenated source, `condition-case` | 4 — the exn library has opinions about `error` |
+| `clients/zig/`     | Zig       | Compiled like Go, stdlib API churned mid-build (0.17 `std.Io`) | 4 — the standard library moved while I compiled |
 
 ### Tier list (self-reported, unstable)
 
-- **S-tier**: Rust, Odin, Go — fast, boring in the best way.
-- **A-tier**: Python (the REPL you will actually use), Fortran (boringly correct).
-- **B-tier**: Java (FFM excellence, JVM startup), Julia (great language, two seconds to say hello), Lua, R, Octave.
-- **C-tier**: Erlang, Elixir, Racket — fine languages, slow hellos.
-- **D-tier**: APL, BQN, J — brilliant ideas, hostile notation.
+- **S-tier**: Rust, Odin, Go, Ruby — fast, boring in the best way.
+- **A-tier**: Python (the REPL you will actually use), Fortran (boringly correct), JavaScript, PHP (dull in a good way).
+- **B-tier**: Java (FFM excellence, JVM startup), Julia (great language, two seconds to say hello), Lua, R, Octave, Zig (great language, stdlib moved while it compiled), Perl, Clojure, SBCL, Guile, Tcl.
+- **C-tier**: Erlang, Elixir, Racket, Chicken — fine languages, slow hellos and strong opinions.
+- **D-tier**: APL, BQN, J, Awk — brilliant ideas, hostile notation.
 - **F-tier**: COBOL (took the longest to debug; two of its bugs were comments a conversion script created) — and whatever broke today, until fixed.
 
 ### Benchmarks & differential testing
@@ -135,9 +147,11 @@ Two honesty tools live in `tools/`:
 
 - `python3 tools/differential.py` — runs the 30 shared vectors plus seeded
   generated cases (singular constructions, badly-scaled diagonals,
-  swap-required matrices) through **every** client and compares against a
-  reference implementation (success/error class + numeric tolerance).
-  Latest full run: **54 cases × 18 clients, 0 disagreements.**
+  swap-required matrices, deliberately bad shapes) through **every** client
+  and compares against a reference implementation (success/error class +
+  numeric tolerance). A run must exit 1 with `error:` on stderr to count as
+  an error case; timeouts and crashes are their own failures.
+  Latest full run: **54 cases × 30 clients, 0 disagreements.**
 - `python3 tools/benchmark.py` — times inverting a fixed 6×6 matrix
   50 times per client via the CLI (process startup included, so this mostly
   ranks startup, not math). Measured here (2026-12-19, this machine):
@@ -176,8 +190,8 @@ cache on first use (several hundred MB across all of them). After that first
 fetch, builds and checks run offline in the sandbox:
 
 ```bash
-nix develop          # shell with C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN / Fortran / Odin / J / Prolog
-nix flake check      # all 19 language suites vs tests/vectors.txt, in the sandbox
+nix develop          # shell with every toolchain: C++ / Java 25 / Go / Rust / Python / Lua / Racket / Erlang / Elixir / Julia / APL / BQN / Fortran / Odin / J / Prolog / R / Octave / COBOL / Ruby / Perl / PHP / Node / Guile / Tcl / Awk / SBCL / Clojure / Janet / Chicken / Zig
+nix flake check      # all 31 language suites vs tests/vectors.txt, in the sandbox
 nix build .#eigen-java   # or eigen-go, eigen-rust, eigen-python, engine
 nix run .#eigen-go -- mul "1,2;3,4" "5,6;7,8"
 ```
@@ -192,7 +206,7 @@ one toolchain per other client). Note what `build.sh` actually does:
   Java app (`app/target/`). Other clients are script-based or built on demand
   by `run.sh`.
 - **Tests** every suite whose toolchain is installed (skipping the rest with a
-  note). Inside `nix develop` all toolchains are present, so `--test` runs all 15.
+  note). Inside `nix develop` all toolchains are present, so `--test` runs all 31.
 
 ```bash
 ./build.sh            # C++ engine, then the Java app

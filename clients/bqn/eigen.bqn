@@ -22,7 +22,9 @@
 # all throw.
 
 # Check: throw unless 𝕩 is 1. Used as a statement; result discarded.
-Check←{𝕩≡1 ? 0 ; 99⊑⟨1⟩}
+# Errors signal with ! so the message carries the contract's "error:"
+# prefix (GNU-free BQN has no other portable stderr channel).
+Check←{𝕩≡1 ? 0 ; ! "error: invalid shape or dimensions"}
 
 Len←{⊑≢𝕩}
 NRows←{⊑≢𝕩}
@@ -182,7 +184,7 @@ Inverse←{
   (gSing≡1) ◶ ⟨{𝕤
     {(n↓𝕩)}¨gAug
   }, {𝕤
-    99⊑⟨1⟩
+    ! "error: singular matrix"
   }⟩ @
 }
 

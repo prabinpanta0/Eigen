@@ -116,4 +116,4 @@ dist/
 clients/elixir/_build/
 clients/elixir/doc/
 clients/go/eigen
-clients/rust/target/
+clients/rust/target/.apl.history

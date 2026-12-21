@@ -72,5 +72,5 @@ RunCli←{
 
 (RunCli •args) ⎊ {
   •Show 𝕩
-  •Exit 1
+  ! "error: operation failed"
 }
