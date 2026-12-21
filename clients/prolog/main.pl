@@ -22,7 +22,7 @@ main :-
         (   Parts = []
         ->  usage
         ;   catch(run_op(Parts), error(eigen_error(Kind), _),
-                (   format(user_error, 'false.~n', []), _ = Kind,
+                (   format(user_error, 'error: ~w.~n', [Kind]),
                     halt(1)
                 ))
         )

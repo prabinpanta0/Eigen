@@ -63,7 +63,7 @@ MainEntry=: 3 : 0
   try.
     RunCli ''
   catch.
-    smoutput 'error: operation failed'
+    ('error: operation failed' , LF) 1!:2 <'/dev/stderr'
     2!:55]1
   end.
 )

@@ -430,12 +430,237 @@
             runHook postInstall
           '';
         };
+        # --- Batch-1 script languages (same vectors, more suffering) ---
+
+        eigen-ruby = stdenv.mkDerivation {
+          pname = "eigen-ruby";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.ruby ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/ruby $out/bin
+            cp clients/ruby/eigen.rb clients/ruby/main.rb $out/share/ruby/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.ruby}/bin/ruby $out/share/ruby/main.rb "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        eigen-perl = stdenv.mkDerivation {
+          pname = "eigen-perl";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.perl ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/perl $out/bin
+            cp clients/perl/eigen.pl clients/perl/main.pl $out/share/perl/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.perl}/bin/perl $out/share/perl/main.pl "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        eigen-php = stdenv.mkDerivation {
+          pname = "eigen-php";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.php ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/php $out/bin
+            cp clients/php/eigen.php clients/php/main.php $out/share/php/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.php}/bin/php $out/share/php/main.php "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        eigen-javascript = stdenv.mkDerivation {
+          pname = "eigen-javascript";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.nodejs ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/javascript $out/bin
+            cp clients/javascript/eigen.js clients/javascript/main.js $out/share/javascript/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.nodejs}/bin/node $out/share/javascript/main.js "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        eigen-guile = stdenv.mkDerivation {
+          pname = "eigen-guile";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.guile ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/guile $out/bin
+            cp clients/guile/eigen.scm clients/guile/main.scm $out/share/guile/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.guile}/bin/guile -s $out/share/guile/main.scm "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        eigen-tcl = stdenv.mkDerivation {
+          pname = "eigen-tcl";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.tcl ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/tcl $out/bin
+            cp clients/tcl/eigen.tcl clients/tcl/main.tcl $out/share/tcl/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.tcl}/bin/tclsh $out/share/tcl/main.tcl "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        eigen-awk = stdenv.mkDerivation {
+          pname = "eigen-awk";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.gawk ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/awk $out/bin
+            cp clients/awk/eigen.awk clients/awk/main.awk $out/share/awk/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.gawk}/bin/gawk -f $out/share/awk/eigen.awk -f $out/share/awk/main.awk -- "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        eigen-sbcl = stdenv.mkDerivation {
+          pname = "eigen-sbcl";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.sbcl ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/sbcl $out/bin
+            cp clients/sbcl/eigen.lisp clients/sbcl/main.lisp $out/share/sbcl/
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.sbcl}/bin/sbcl --noinform --non-interactive --load $out/share/sbcl/main.lisp -- "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        # Clojure via the tools.jar bundled with nixpkgs' clojure package:
+        # plain clojure.main, no tools.deps resolution (offline-safe).
+        eigen-clojure = stdenv.mkDerivation {
+          pname = "eigen-clojure";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.jdk25 ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/clojure $out/bin
+            cp clients/clojure/eigen.clj clients/clojure/main.clj $out/share/clojure/
+            jar=$(echo ${pkgs.clojure}/libexec/clojure-tools-*.jar)
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.jdk25}/bin/java -cp $jar clojure.main $out/share/clojure/main.clj "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        # Janet ships as one concatenated script (eigen.janet ++ main.janet).
+        eigen-janet = stdenv.mkDerivation {
+          pname = "eigen-janet";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.janet ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/janet $out/bin
+            cat clients/janet/eigen.janet clients/janet/main.janet > $out/share/janet/main.janet
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.janet}/bin/janet $out/share/janet/main.janet "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        # Chicken ships as one concatenated script (eigen.scm ++ main.scm).
+        eigen-chicken = stdenv.mkDerivation {
+          pname = "eigen-chicken";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.chicken ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/share/chicken $out/bin
+            cat clients/chicken/eigen.scm clients/chicken/main.scm > $out/share/chicken/main.scm
+            cat > $out/bin/eigen <<EOF
+            #!${stdenv.shell}
+            exec ${pkgs.chicken}/bin/csi -s $out/share/chicken/main.scm "\$@"
+            EOF
+            chmod +x $out/bin/eigen
+            runHook postInstall '';
+        };
+
+        # Zig builds a real binary; nixpkgs' zig links it statically, so it
+        # runs anywhere without patchelf.
+        eigen-zig = stdenv.mkDerivation {
+          pname = "eigen-zig";
+          version = "0.1.0";
+          meta.mainProgram = "eigen";
+          src = self;
+          nativeBuildInputs = [ pkgs.zig ];
+          buildPhase = ''
+            runHook preBuild
+            export ZIG_LOCAL_CACHE_DIR=$TMPDIR/zig-cache ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig-global
+            zig build-exe clients/zig/main.zig -O ReleaseSafe -femit-bin=eigen
+            runHook postBuild '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 eigen $out/bin/eigen
+            runHook postInstall '';
+        };
       in
       {
         packages = {
           inherit engine eigen-java eigen-go eigen-rust eigen-python
             eigen-lua eigen-racket eigen-erlang eigen-elixir eigen-julia
-            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j eigen-prolog eigen-r eigen-octave eigen-cobol;
+            eigen-apl eigen-bqn eigen-fortran eigen-odin eigen-j eigen-prolog eigen-r eigen-octave eigen-cobol
+            eigen-ruby eigen-perl eigen-php eigen-javascript eigen-guile eigen-tcl
+            eigen-awk eigen-sbcl eigen-clojure eigen-janet eigen-chicken eigen-zig;
           eigen = eigen-java;
           default = eigen-java;
         };
@@ -771,6 +996,171 @@
               touch $out/bqn-vectors-ok
             '';
           };
+          ruby-vectors = stdenv.mkDerivation {
+            name = "eigen-ruby-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.ruby ];
+            buildPhase = ''
+              runHook preBuild
+              ruby clients/ruby/tests/vectors_test.rb "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/ruby-vectors-ok'';
+          };
+
+          perl-vectors = stdenv.mkDerivation {
+            name = "eigen-perl-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.perl ];
+            buildPhase = ''
+              runHook preBuild
+              perl clients/perl/tests/vectors_test.pl "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/perl-vectors-ok'';
+          };
+
+          php-vectors = stdenv.mkDerivation {
+            name = "eigen-php-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.php ];
+            buildPhase = ''
+              runHook preBuild
+              php clients/php/tests/vectors_test.php "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/php-vectors-ok'';
+          };
+
+          javascript-vectors = stdenv.mkDerivation {
+            name = "eigen-javascript-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.nodejs ];
+            buildPhase = ''
+              runHook preBuild
+              node clients/javascript/tests/vectors_test.js "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/javascript-vectors-ok'';
+          };
+
+          guile-vectors = stdenv.mkDerivation {
+            name = "eigen-guile-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.guile ];
+            buildPhase = ''
+              runHook preBuild
+              guile -s clients/guile/tests/vectors_test.scm "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/guile-vectors-ok'';
+          };
+
+          tcl-vectors = stdenv.mkDerivation {
+            name = "eigen-tcl-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.tcl ];
+            buildPhase = ''
+              runHook preBuild
+              tclsh clients/tcl/tests/vectors_test.tcl "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/tcl-vectors-ok'';
+          };
+
+          awk-vectors = stdenv.mkDerivation {
+            name = "eigen-awk-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.gawk ];
+            buildPhase = ''
+              runHook preBuild
+              gawk -f clients/awk/eigen.awk -f clients/awk/tests/vectors_test.awk \
+                -- "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/awk-vectors-ok'';
+          };
+
+          sbcl-vectors = stdenv.mkDerivation {
+            name = "eigen-sbcl-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.sbcl ];
+            buildPhase = ''
+              runHook preBuild
+              sbcl --non-interactive --load clients/sbcl/tests/vectors_test.lisp \
+                -- "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/sbcl-vectors-ok'';
+          };
+
+          clojure-vectors = stdenv.mkDerivation {
+            name = "eigen-clojure-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.jdk25 ];
+            buildPhase = ''
+              runHook preBuild
+              java -cp ${pkgs.clojure}/libexec/clojure-tools-*.jar clojure.main \
+                clients/clojure/tests/vectors_test.clj "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/clojure-vectors-ok'';
+          };
+
+          janet-vectors = stdenv.mkDerivation {
+            name = "eigen-janet-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.janet ];
+            buildPhase = ''
+              runHook preBuild
+              cat clients/janet/eigen.janet clients/janet/tests/vectors_test.janet \
+                > $TMPDIR/eigen-janet-test.janet
+              janet $TMPDIR/eigen-janet-test.janet "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/janet-vectors-ok'';
+          };
+
+          chicken-vectors = stdenv.mkDerivation {
+            name = "eigen-chicken-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.chicken ];
+            buildPhase = ''
+              runHook preBuild
+              cat clients/chicken/eigen.scm clients/chicken/tests/vectors_test.scm \
+                > $TMPDIR/eigen-chicken-test.scm
+              csi -s $TMPDIR/eigen-chicken-test.scm "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/chicken-vectors-ok'';
+          };
+
+          zig-vectors = stdenv.mkDerivation {
+            name = "eigen-zig-vectors";
+            src = self;
+            nativeBuildInputs = [ pkgs.zig ];
+            buildPhase = ''
+              runHook preBuild
+              export ZIG_LOCAL_CACHE_DIR=$TMPDIR/zig-cache ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig-global
+              zig build-exe --dep eigen -Mroot=clients/zig/tests/vectors_test.zig \
+                -Meigen=clients/zig/eigen.zig -O ReleaseSafe -femit-bin=vectors_test
+              ./vectors_test "$PWD/tests/vectors.txt"
+              runHook postBuild '';
+            installPhase = ''
+              mkdir -p $out
+              touch $out/zig-vectors-ok'';
+          };
         };
 
         devShells.default = pkgs.mkShell {
@@ -781,6 +1171,7 @@
             go
             python3
             lua5_4 racket erlang elixir julia gnuapl cbqn gfortran odin j swi-prolog R octave gnucobol
+            ruby perl php nodejs guile tcl gawk sbcl clojure janet chicken zig
           ];
           shellHook = ''
             echo "Eigen dev shell — C++ engine, Java 25 (FFM), Go, Rust, Python"

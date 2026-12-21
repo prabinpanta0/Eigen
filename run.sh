@@ -10,7 +10,9 @@
 #                           first if the native library is missing)
 #   ./run.sh <lang> ...     any other client by name (lua, racket, erlang,
 #                           elixir, julia, apl, bqn, fortran, odin, j,
-#                           prolog, r, octave, cobol) via `nix run`
+#                           prolog, r, octave, cobol, ruby, perl, php,
+#                           javascript, guile, tcl, awk, sbcl, clojure,
+#                           janet, chicken, zig) via `nix run`
 #   ./run.sh random <op> <args...>   language roulette: pick one at random
 #   ./run.sh --fortune      a random matrix proverb, in a random voice
 #
@@ -22,7 +24,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 die() { echo "Error: $*" >&2; exit 1; }
 
 ALL_LANGS=(python go rust java lua racket erlang elixir julia apl bqn
-           fortran odin j prolog r octave cobol)
+           fortran odin j prolog r octave cobol ruby perl php javascript
+           guile tcl awk sbcl clojure janet chicken zig)
 
 fortune() {
     local entries=(
@@ -93,7 +96,7 @@ case "${lang}" in
         EIGEN_LIB="${lib}" exec java --enable-native-access=ALL-UNNAMED \
             -cp "${classes}" matcalc.Main "$@"
         ;;
-    lua|racket|erlang|elixir|julia|apl|bqn|fortran|odin|j|prolog|r|octave|cobol)
+    lua|racket|erlang|elixir|julia|apl|bqn|fortran|odin|j|prolog|r|octave|cobol|ruby|perl|php|javascript|guile|tcl|awk|sbcl|clojure|janet|chicken|zig)
         command -v nix >/dev/null 2>&1 || \
             die "${lang} client needs Nix (try: nix develop) or its own toolchain"
         cd "${repo_root}" && exec nix run ".#eigen-${lang}" -- "$@"

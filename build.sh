@@ -6,9 +6,9 @@
 #   ./build.sh --engine     build only the C++ engine
 #   ./build.sh --app        build only the Java app
 #   ./build.sh --test       build, then run every available language test
-#                           suite (C++, Java, Python, Go, Rust) against
-#                           the shared tests/vectors.txt; suites whose
-#                           toolchain is missing are skipped with a note
+#                           suite (all 31) against the shared
+#                           tests/vectors.txt; suites whose toolchain is
+#                           missing are skipped with a note
 #   ./build.sh --clean      remove build outputs
 #
 # With Nix, everything is available in one shell:  nix develop
@@ -361,6 +361,116 @@ run_tests() {
         bqn "${bqn_test}" "${bqn_main}" "${repo_root}/tests/vectors.txt"
     else
         info "bqn not found; skipping BQN tests (try: nix develop)."
+    fi
+
+    # --- Batch-1 script languages (skip-if-missing, same vectors) ---
+
+    log "Running Ruby tests..."
+    if have ruby; then
+        ruby "${repo_root}/clients/ruby/tests/vectors_test.rb" "${repo_root}/tests/vectors.txt"
+    else
+        info "ruby not found; skipping Ruby tests (try: nix develop)."
+    fi
+
+    log "Running Perl tests..."
+    if have perl; then
+        perl "${repo_root}/clients/perl/tests/vectors_test.pl" "${repo_root}/tests/vectors.txt"
+    else
+        info "perl not found; skipping Perl tests (try: nix develop)."
+    fi
+
+    log "Running PHP tests..."
+    if have php; then
+        php "${repo_root}/clients/php/tests/vectors_test.php" "${repo_root}/tests/vectors.txt"
+    else
+        info "php not found; skipping PHP tests (try: nix develop)."
+    fi
+
+    log "Running JavaScript tests..."
+    if have node; then
+        node "${repo_root}/clients/javascript/tests/vectors_test.js" "${repo_root}/tests/vectors.txt"
+    else
+        info "node not found; skipping JavaScript tests (try: nix develop)."
+    fi
+
+    log "Running Guile tests..."
+    if have guile; then
+        guile -s "${repo_root}/clients/guile/tests/vectors_test.scm" "${repo_root}/tests/vectors.txt"
+    else
+        info "guile not found; skipping Guile tests (try: nix develop)."
+    fi
+
+    log "Running Tcl tests..."
+    if have tclsh; then
+        tclsh "${repo_root}/clients/tcl/tests/vectors_test.tcl" "${repo_root}/tests/vectors.txt"
+    else
+        info "tclsh not found; skipping Tcl tests (try: nix develop)."
+    fi
+
+    log "Running Awk tests..."
+    if have gawk; then
+        gawk -f "${repo_root}/clients/awk/eigen.awk" \
+            -f "${repo_root}/clients/awk/tests/vectors_test.awk" \
+            -- "${repo_root}/tests/vectors.txt"
+    else
+        info "gawk not found; skipping Awk tests (try: nix develop)."
+    fi
+
+    log "Running SBCL tests..."
+    if have sbcl; then
+        sbcl --non-interactive --load "${repo_root}/clients/sbcl/tests/vectors_test.lisp" \
+            -- "${repo_root}/tests/vectors.txt"
+    else
+        info "sbcl not found; skipping SBCL tests (try: nix develop)."
+    fi
+
+    log "Running Clojure tests..."
+    if have clojure && have java; then
+        # Nix's clojure ships a self-contained tools.jar; use it when present
+        # so no Maven resolution (network) is needed, else fall back to -M.
+        local clj_jar
+        clj_jar="$(ls "$(dirname "$(command -v clojure)")/../libexec/"clojure-tools-*.jar 2>/dev/null | head -n1 || true)"
+        if [ -n "${clj_jar}" ]; then
+            java -cp "${clj_jar}" clojure.main \
+                "${repo_root}/clients/clojure/tests/vectors_test.clj" "${repo_root}/tests/vectors.txt"
+        else
+            clojure -M "${repo_root}/clients/clojure/tests/vectors_test.clj" "${repo_root}/tests/vectors.txt"
+        fi
+    else
+        info "clojure/java not found; skipping Clojure tests (try: nix develop)."
+    fi
+
+    log "Running Janet tests..."
+    if have janet; then
+        local janet_test="${build_dir}/eigen-janet-test.janet"
+        cat "${repo_root}/clients/janet/eigen.janet" \
+            "${repo_root}/clients/janet/tests/vectors_test.janet" > "${janet_test}"
+        janet "${janet_test}" "${repo_root}/tests/vectors.txt"
+    else
+        info "janet not found; skipping Janet tests (try: nix develop)."
+    fi
+
+    log "Running Chicken tests..."
+    if have csi; then
+        local chicken_test="${build_dir}/eigen-chicken-test.scm"
+        cat "${repo_root}/clients/chicken/eigen.scm" \
+            "${repo_root}/clients/chicken/tests/vectors_test.scm" > "${chicken_test}"
+        csi -s "${chicken_test}" "${repo_root}/tests/vectors.txt"
+    else
+        info "csi not found; skipping Chicken tests (try: nix develop)."
+    fi
+
+    log "Running Zig tests..."
+    if have zig; then
+        local zig_test="${build_dir}/eigen-zig-vectors-test"
+        (cd "${repo_root}" && \
+            ZIG_LOCAL_CACHE_DIR="${build_dir}/zig-cache" \
+            ZIG_GLOBAL_CACHE_DIR="${build_dir}/zig-global" \
+            zig build-exe --dep eigen -Mroot=clients/zig/tests/vectors_test.zig \
+                -Meigen=clients/zig/eigen.zig -O ReleaseSafe -femit-bin="${zig_test}")
+        "${zig_test}" "${repo_root}/tests/vectors.txt"
+    else
+        info "zig not found; skipping Zig tests (try: nix develop)."
     fi
 }
 

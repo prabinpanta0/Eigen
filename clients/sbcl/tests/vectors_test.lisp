@@ -1,0 +1,132 @@
+;;;; Runs the shared Eigen test vectors with plain SBCL.
+;;;; Usage: sbcl --non-interactive --load tests/vectors_test.lisp -- [vectors.txt]
+;;;; Default path is relative to the clients/sbcl cwd.
+
+;;;; Load eigen.lisp from the parent directory of this script (SBCL strips
+;;;; --load from *posix-argv*; *load-pathname* is bound while loading).
+(load (merge-pathnames "../eigen.lisp" *load-pathname*))
+
+(defun vt-path ()
+  (let ((rest (cdr sb-ext:*posix-argv*)))
+    (when (and rest (string= (first rest) "--"))
+      (setf rest (cdr rest)))
+    (or (first rest) "../../tests/vectors.txt")))
+
+(defun vt-trim (s)
+  (string-trim '(#\Space #\Tab #\Return) s))
+
+(defun vt-tokens (path)
+  (unless (probe-file path)
+    (format *error-output* "error: cannot open vectors file '~A'~%" path)
+    (sb-ext:exit :code 1))
+  (let ((out '()))
+    (with-open-file (stream path)
+      (loop for line = (read-line stream nil nil) while line do
+        (let ((trimmed (vt-trim line)))
+          (unless (and (plusp (length trimmed)) (char= (char trimmed 0) #\#))
+            (let ((start 0) (len (length line)))
+              (loop for i from 0 upto len do
+                (when (or (= i len)
+                          (member (char line i) '(#\Space #\Tab #\Return #\Newline)))
+                  (when (> i start)
+                    (push (subseq line start i) out))
+                  (setf start (1+ i))))))))
+    (nreverse out))))
+
+(defparameter *vt-tokens* nil)
+(defparameter *vt-pos* 0)
+
+(defun vt-peek ()
+  (when (< *vt-pos* (length *vt-tokens*))
+    (nth *vt-pos* *vt-tokens*)))
+
+(defun vt-next ()
+  (prog1 (vt-peek) (incf *vt-pos*)))
+
+(defun vt-number ()
+  (let* ((*read-default-float-format* 'double-float)
+         (tok (vt-next))
+         (v (and tok (ignore-errors (read-from-string tok)))))
+    (unless (and v (realp v))
+      (format *error-output* "error: bad number token in vectors file: ~A~%" tok)
+      (sb-ext:exit :code 1))
+    (coerce v 'double-float)))
+
+(defun vt-read-matrix ()
+  (let ((r (vt-number)) (c (vt-number)))
+    (unless (and (= r (truncate r)) (= c (truncate c)) (>= r 0) (>= c 0))
+      (format *error-output* "error: bad dimension token in vectors file~%")
+      (sb-ext:exit :code 1))
+    (loop repeat (truncate r) collect
+          (loop repeat (truncate c) collect (vt-number)))))
+
+(defun vt-close-p (got expected tol)
+  (and (equal (length got) (length expected))
+       (loop for grow in got for erow in expected always
+             (and (equal (length grow) (length erow))
+                  (loop for gv in grow for ev in erow always
+                        (and (eigen::finite-p gv)
+                             (<= (abs (- gv ev)) tol)))))))
+
+(defun vt-main ()
+  (setf *vt-tokens* (vt-tokens (vt-path))
+        *vt-pos* 0)
+  (let ((passed 0) (failed 0))
+    (labels ((case-ok-p (status ok-call result expected tol)
+               (cond ((string= status "error") (not ok-call))
+                     ((string= status "ok")
+                      (and ok-call (vt-close-p result expected tol)))
+                     (t nil))))
+      (loop while (vt-peek) do
+        (let ((kw (vt-next)))
+          (unless (string= kw "case")
+            (format *error-output* "error: expected 'case', got '~A'~%" kw)
+            (sb-ext:exit :code 1)))
+        (let* ((name (vt-next))
+               (op (vt-next))
+               (status (vt-next))
+               (tol 1d-9)
+               (scalar nil))
+          (loop while (and (vt-peek)
+                           (let ((p (vt-peek)))
+                             (and (position #\= p)
+                                  (loop for ch across (subseq p 0 (position #\= p))
+                                        always (or (alphanumericp ch) (char= ch #\_))))))
+                do (let* ((kv (vt-next))
+                          (eq (position #\= kv))
+                          (k (subseq kv 0 eq))
+                          (v (coerce (let ((*read-default-float-format* 'double-float))
+                                       (read-from-string (subseq kv (1+ eq))))
+                                     'double-float)))
+                     (cond ((string= k "tol") (setf tol v))
+                           ((string= k "scalar") (setf scalar v)))))
+          (unless (string= (vt-next) "a")
+            (format *error-output* "error: expected 'a' in case ~A~%" name)
+            (sb-ext:exit :code 1))
+          (let ((a (vt-read-matrix))
+                (b nil) (expected nil))
+            (when (string= (vt-peek) "b")
+              (vt-next) (setf b (vt-read-matrix)))
+            (when (string= (vt-peek) "expect")
+              (vt-next) (setf expected (vt-read-matrix)))
+            (when (string= (vt-peek) "end")
+              (vt-next))
+            (let ((ok-call t) (result nil))
+              (handler-case
+                  (setf result
+                        (cond ((string= op "add") (eigen:add a b))
+                              ((string= op "sub") (eigen:sub a b))
+                              ((string= op "mul") (eigen:mul a b))
+                              ((string= op "scale") (eigen:scale a scalar))
+                              ((string= op "transpose") (eigen:transpose a))
+                              ((string= op "det") (list (list (eigen:det a))))
+                              ((string= op "inverse") (eigen:inverse a))
+                              (t (error "unknown op '~A'" op))))
+                (error () (setf ok-call nil)))
+              (if (case-ok-p status ok-call result expected tol)
+                  (progn (format t "ok ~A~%" name) (incf passed))
+                  (progn (format t "FAIL ~A~%" name) (incf failed))))))))
+    (format t "~D passed, ~D failed, ~D total~%" passed failed (+ passed failed))
+    (sb-ext:exit :code (if (plusp failed) 1 0))))
+
+(vt-main)
